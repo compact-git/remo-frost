@@ -48,6 +48,7 @@
     <p class="sub">開いたら「ホーム画面に追加」しておくと、次からはアイコンから全画面で使えます。</p>
     <div class="sub">このアドレスでも開けます:</div>
     <div id="addrs" class="addr"></div>
+    <p class="sub">※「.local」の名前で開くと、ブラウザによっては外部の公開サイトと見なして、警告や確認が何度も出ることがあります。動作に問題はありませんが、気になる場合は IP アドレスで開いてください。</p>
   </section>
 
   <section class="glass step">
@@ -103,9 +104,8 @@ pick(guess());
   const name = info.alias ? `${info.alias}(${info.pc})` : info.pc;
   if (name) document.getElementById('host').textContent = `接続先: ${name}`;
   const addrs = info.addresses || [];
-  // 名前で開けるならそちらを優先(Android の一部は IP)
-  const isAndroid = /Android/.test(navigator.userAgent);
-  const best = (isAndroid ? addrs.find(a => a.kind === 'ip') : null) || addrs[0];
+  // ボタンは IP アドレスで開く(.local はブラウザの警告が出ることがあるため)
+  const best = addrs.find(a => a.kind === 'ip') || addrs[0];
   if (best) document.getElementById('open').href = best.url;
   document.getElementById('addrs').innerHTML = addrs.map(a => `${a.label}: ${a.url}`).join('<br>');
   // この PC 自身(localhost)で開いたときは、スマホから届く LAN のアドレスを QR にする
