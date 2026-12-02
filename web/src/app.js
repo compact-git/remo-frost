@@ -1,0 +1,438 @@
+// Remo Frost Web — ブラウザで動くリモートデスクトップ(Phase 1: VNC)
+import RFB from '../node_modules/@novnc/novnc/core/rfb.js';
+import KeyTable from '../node_modules/@novnc/novnc/core/input/keysym.js';
+import keysyms from '../node_modules/@novnc/novnc/core/input/keysymdef.js';
+
+const $ = (id) => document.getElementById(id);
+const show = (el, on = true) => el.classList.toggle('hidden', !on);
+const views = ['login', 'status', 'session'];
+function view(name) { views.forEach((v) => show($(v), v === name)); }
+
+const api = async (path, opt = {}) => {
+  const r = await fetch(path, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...opt });
+  let j = {};
+  try { j = await r.json(); } catch { /* 空 */ }
+  return { ok: r.ok && j.ok !== false, status: r.status, ...j };
+};
+
+let info = {};      // 接続先の情報(PC名・別名・アドレス)
+let sess = {};      // ログイン後の情報(検出結果・モニター)
+let rfb = null;
+let current = 'all'; // 表示中のタブ(all またはモニター番号)
+let retries = 0;
+let userClosed = false;
+
+/* ---------- ステータス表示 ---------- */
+function status(title, text = '', { spin = true, retry = false, logout = false } = {}) {
+  view('status');
+  $('statusTitle').textContent = title;
+  $('statusText').textContent = text;
+  show($('statusSpin'), spin);
+  show($('retryBtn'), retry);
+  show($('logoutBtn'), logout);
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  show(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => show(t, false), 2600);
+}
+
+/* ---------- 起動 ---------- */
+async function boot() {
+  info = await api('/api/info').catch(() => ({}));
+  const name = info.alias ? `${info.alias}(${info.pc})` : (info.pc || '');
+  $('hostLabel').textContent = name ? `接続先: ${name}` : '接続先の PC';
+  document.title = name ? `${name} - Remo Frost` : 'Remo Frost Web';
+  if (info.setup) $('setupLink').href = info.setup; else show($('setupLink'), false);
+  const s = await api('/api/session');
+  if (s.ok) { sess = s; return start(); }
+  view('login');
+  const last = localStorage.getItem('remo.user');
+  if (last) { $('user').value = last; $('pass').focus(); } else { $('user').focus(); }
+}
+
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('loginBtn');
+  btn.disabled = true;
+  $('loginError').textContent = '';
+  const user = $('user').value.trim();
+  const r = await api('/api/login', { method: 'POST', body: JSON.stringify({ user, pass: $('pass').value }) })
+    .catch(() => ({ ok: false, error: '接続先に届きません。ネットワークを確認してください' }));
+  btn.disabled = false;
+  if (!r.ok) { $('loginError').textContent = r.error || 'ログインできません'; return; }
+  try { localStorage.setItem('remo.user', user); } catch { /* 保存できない環境 */ }
+  $('pass').value = '';
+  sess = await api('/api/session');
+  start();
+});
+
+$('retryBtn').onclick = () => { retries = 0; start(); };
+$('logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); location.reload(); };
+
+/* ---------- 接続 ---------- */
+async function start() {
+  userClosed = false;
+  status('接続しています…', info.alias || info.pc || '');
+  if (!sess.ok) sess = await api('/api/session');
+  if (!sess.ok) { view('login'); return; }
+  const p = sess.probe || {};
+  if (p.mode !== 'vnc') {
+    const why = p.rdp
+      ? 'RDP サーバーが見つかりました。RDP での接続は次の版で対応します。'
+      : '接続先で画面サーバー(x11vnc など)が動いていません。';
+    status('画面サーバーが見つかりません', why, { spin: false, retry: true, logout: true });
+    return;
+  }
+  connect();
+}
+
+function connect() {
+  if (rfb) { try { rfb.disconnect(); } catch { /* 既に切断 */ } }
+  $('stage').innerHTML = '';
+  const url = `wss://${location.host}/ws/vnc`;
+  rfb = new RFB($('stage'), url, { wsProtocols: ['binary'] });
+  rfb.scaleViewport = true;
+  rfb.resizeSession = false;
+  rfb.qualityLevel = 6;
+  rfb.compressionLevel = 2;
+  rfb.background = '#000';
+  rfb.addEventListener('connect', onConnect);
+  rfb.addEventListener('disconnect', onDisconnect);
+  rfb.addEventListener('credentialsrequired', () => { show($('cred')); $('credPass').focus(); });
+  rfb.addEventListener('securityfailure', (e) => {
+    status('画面サーバーの認証に失敗しました', e.detail.reason || '', { spin: false, retry: true, logout: true });
+  });
+  rfb.addEventListener('clipboard', (e) => { $('clipIn').value = e.detail.text; toast('接続先でコピーされました(コピペ欄に表示)'); });
+}
+
+function onConnect() {
+  retries = 0;
+  view('session');
+  buildTabs();
+  setTab(current);
+  toast('接続しました');
+  hideToolbarSoon();
+  if (window.matchMedia('(pointer: fine)').matches) rfb.focus();
+}
+
+function onDisconnect(e) {
+  if (userClosed) return;
+  if (!e.detail.clean && retries < 3) {
+    retries++;
+    status('接続が切れました', `再接続しています(${retries}/3)…`);
+    setTimeout(connect, 1200 * retries);
+    return;
+  }
+  status('接続が終了しました', e.detail.clean ? '' : '接続先との通信が途切れました', { spin: false, retry: true, logout: true });
+}
+
+$('credForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  show($('cred'), false);
+  rfb.sendCredentials({ password: $('credPass').value });
+  $('credPass').value = '';
+});
+
+/* ---------- モニターのタブ ---------- */
+function monitors() { return (sess.monitors || []).slice().sort((a, b) => (b.primary - a.primary) || (a.x - b.x) || (a.y - b.y)); }
+
+function buildTabs() {
+  const tabs = $('tabs');
+  tabs.innerHTML = '';
+  const ms = monitors();
+  if (ms.length < 2) { current = 'all'; return; }
+  const mk = (key, label) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.dataset.tab = key;
+    b.setAttribute('role', 'tab');
+    b.onclick = () => setTab(key);
+    tabs.appendChild(b);
+  };
+  ms.forEach((m, i) => mk(String(i), m.primary ? 'メイン画面' : `サブ画面${ms.length > 2 ? i : ''}`));
+  mk('all', 'すべて');
+  if (current === 'all' && !localStorage.getItem('remo.tab')) current = '0';
+}
+
+function setTab(key) {
+  current = key;
+  try { localStorage.setItem('remo.tab', key); } catch { /* 無視 */ }
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === key));
+  layout();
+}
+
+// 指定のモニターだけが画面いっぱいに映るよう、描画領域の大きさと位置を合わせる
+function layout() {
+  const vp = $('viewport').getBoundingClientRect();
+  const st = $('stage').style;
+  const fbW = rfb?._fbWidth || 0, fbH = rfb?._fbHeight || 0;
+  const m = current === 'all' ? null : monitors()[Number(current)];
+  if (!m || !fbW) {
+    Object.assign(st, { left: '0px', top: '0px', width: `${vp.width}px`, height: `${vp.height}px` });
+    if (touchMode === 'pad') requestAnimationFrame(placePointer);
+    return;
+  }
+  const s = Math.min(vp.width / m.w, vp.height / m.h);
+  const left = (vp.width - m.w * s) / 2 - m.x * s;
+  const top = (vp.height - m.h * s) / 2 - m.y * s;
+  Object.assign(st, { left: `${left}px`, top: `${top}px`, width: `${fbW * s}px`, height: `${fbH * s}px` });
+  if (touchMode === 'pad') requestAnimationFrame(placePointer);
+}
+window.addEventListener('resize', () => requestAnimationFrame(layout));
+let lastFb = '';
+setInterval(() => {
+  if (!rfb) return;
+  const k = `${rfb._fbWidth}x${rfb._fbHeight}`;
+  if (k !== lastFb) { lastFb = k; layout(); }
+}, 1000);
+
+/* ---------- ツールバー ---------- */
+const bar = $('toolbar');
+let hideTimer;
+function showToolbar() { bar.classList.remove('off'); hideToolbarSoon(); }
+function hideToolbarSoon() {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => {
+    if (!bar.matches(':hover') && $('panel').classList.contains('hidden')) bar.classList.add('off');
+  }, 3500);
+}
+$('handle').onclick = () => (bar.classList.contains('off') ? showToolbar() : bar.classList.add('off'));
+// 画面の上端にマウスを寄せるとツールバーを出す(noVNC がイベントを止めるため capture で受ける)
+document.addEventListener('mousemove', (e) => { if (e.clientY < 12 && !$('session').classList.contains('hidden')) showToolbar(); }, true);
+bar.addEventListener('pointerdown', hideToolbarSoon);
+
+bar.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  ({ fullscreen, keyboard, keys, touch: toggleTouch, clipboard, info: openInfo, disconnect })[b.dataset.act]();
+});
+
+async function fullscreen() {
+  const d = document;
+  if (!d.fullscreenElement && !d.webkitFullscreenElement) {
+    const el = d.documentElement;
+    try {
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      else { toast('この端末はホーム画面に追加すると全画面で使えます'); return; }
+      if (navigator.keyboard?.lock) navigator.keyboard.lock().catch(() => {});
+    } catch { toast('この端末はホーム画面に追加すると全画面で使えます'); }
+  } else {
+    (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  }
+}
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) navigator.keyboard?.unlock?.();
+  setTimeout(layout, 50);
+});
+
+function disconnect() {
+  userClosed = true;
+  rfb?.disconnect();
+  status('切断しました', '', { spin: false, retry: true, logout: true });
+}
+
+/* ---------- パネル ---------- */
+function openPanel(kind, title) {
+  $('panelTitle').textContent = title;
+  show($('panelClip'), kind === 'clip');
+  show($('panelInfo'), kind === 'info');
+  show($('panel'));
+  showToolbar();
+}
+$('panelClose').onclick = () => { show($('panel'), false); hideToolbarSoon(); };
+
+function clipboard() {
+  $('clipNote').textContent = 'いまは英数字のみ対応です(日本語のコピペは次の版で対応します)';
+  openPanel('clip', 'コピペ');
+}
+$('clipSend').onclick = () => {
+  const t = $('clipOut').value;
+  if (!t) return;
+  rfb.clipboardPasteFrom(t);
+  toast('送りました。接続先で Ctrl+V で貼り付けできます');
+};
+$('clipCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('clipIn').value); toast('この端末にコピーしました'); }
+  catch { $('clipIn').select(); toast('選択しました。長押しでコピーしてください'); }
+};
+
+function openInfo() {
+  const p = sess.probe || {};
+  const rows = [
+    ['接続先', info.alias ? `${info.alias}(PC名: ${info.pc})` : info.pc],
+    ['ユーザー', sess.user],
+    ['方式', p.mode === 'vnc' ? 'VNC' : p.mode === 'rdp' ? 'RDP' : '—'],
+    ['画面サーバー', (p.servers || []).join(', ') || '—'],
+    ['画面サイズ', rfb ? `${rfb._fbWidth} × ${rfb._fbHeight}` : '—'],
+    ['モニター数', String((sess.monitors || []).length || 1)],
+    ['使える機能', '画面・マウス・キーボード・コピペ(英数字)'],
+    ['次の版で対応', '音声・日本語コピペ・ファイル転送・RDP'],
+  ];
+  $('infoList').innerHTML = '';
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v || '—';
+    $('infoList').append(dt, dd);
+  }
+  openPanel('info', '接続情報');
+}
+
+/* ---------- 特殊キー ---------- */
+const MODS = { ctrl: [KeyTable.XK_Control_L, 'ControlLeft'], alt: [KeyTable.XK_Alt_L, 'AltLeft'], win: [KeyTable.XK_Super_L, 'MetaLeft'], shift: [KeyTable.XK_Shift_L, 'ShiftLeft'] };
+const held = new Set();
+const KEYS = [
+  ['Esc', KeyTable.XK_Escape, 'Escape'], ['Tab', KeyTable.XK_Tab, 'Tab'], ['←', KeyTable.XK_Left, 'ArrowLeft'],
+  ['↑', KeyTable.XK_Up, 'ArrowUp'], ['↓', KeyTable.XK_Down, 'ArrowDown'], ['→', KeyTable.XK_Right, 'ArrowRight'],
+  ['Del', KeyTable.XK_Delete, 'Delete'], ['BS', KeyTable.XK_BackSpace, 'Backspace'], ['Enter', KeyTable.XK_Return, 'Enter'],
+  ['Home', KeyTable.XK_Home, 'Home'], ['End', KeyTable.XK_End, 'End'], ['PgUp', KeyTable.XK_Prior, 'PageUp'], ['PgDn', KeyTable.XK_Next, 'PageDown'],
+  ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, KeyTable.XK_F1 + i, `F${i + 1}`]),
+  ['PrtSc', KeyTable.XK_Print, 'PrintScreen'],
+];
+for (const [label, sym, code] of KEYS) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => { rfb?.sendKey(sym, code); releaseMods(); };
+  $('keyList').appendChild(b);
+}
+{
+  const cad = document.createElement('button');
+  cad.textContent = 'Ctrl+Alt+Del';
+  cad.className = 'cad';
+  cad.onclick = () => { rfb?.sendCtrlAltDel(); releaseMods(); };
+  $('keyList').appendChild(cad);
+}
+document.querySelectorAll('[data-mod]').forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.mod, [sym, code] = MODS[k];
+    if (held.has(k)) { held.delete(k); rfb?.sendKey(sym, code, false); } else { held.add(k); rfb?.sendKey(sym, code, true); }
+    b.classList.toggle('on', held.has(k));
+  };
+});
+function releaseMods() {
+  for (const k of held) { const [sym, code] = MODS[k]; rfb?.sendKey(sym, code, false); }
+  held.clear();
+  document.querySelectorAll('[data-mod]').forEach((b) => b.classList.remove('on'));
+}
+function keys() {
+  const kb = $('keybar');
+  show(kb, kb.classList.contains('hidden'));
+  document.querySelector('[data-act="keys"]').classList.toggle('on', !kb.classList.contains('hidden'));
+}
+
+/* ---------- スマホのキーボード(日本語入力の確定文字も送る) ---------- */
+const kbd = $('kbd');
+let composing = false;
+function keyboard() { kbd.value = ''; kbd.focus(); toast('入力した文字は接続先に送られます'); }
+function sendText(text) {
+  for (const ch of text) {
+    if (ch === '\n') { rfb?.sendKey(KeyTable.XK_Return, 'Enter'); continue; }
+    const sym = keysyms.lookup(ch.codePointAt(0));
+    rfb?.sendKey(sym, null);
+  }
+  releaseMods();
+}
+kbd.addEventListener('compositionstart', () => { composing = true; });
+kbd.addEventListener('compositionend', (e) => { composing = false; if (e.data) sendText(e.data); kbd.value = ''; });
+kbd.addEventListener('beforeinput', (e) => {
+  if (composing) return;
+  if (e.inputType === 'deleteContentBackward') { rfb?.sendKey(KeyTable.XK_BackSpace, 'Backspace'); e.preventDefault(); }
+  else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { rfb?.sendKey(KeyTable.XK_Return, 'Enter'); e.preventDefault(); }
+});
+kbd.addEventListener('input', (e) => {
+  if (composing || e.isComposing) return;
+  if (e.inputType === 'insertText' && e.data) sendText(e.data);
+  kbd.value = '';
+});
+kbd.addEventListener('keydown', (e) => {
+  if (composing || e.isComposing) return;
+  const map = { Escape: KeyTable.XK_Escape, Tab: KeyTable.XK_Tab, ArrowLeft: KeyTable.XK_Left, ArrowRight: KeyTable.XK_Right, ArrowUp: KeyTable.XK_Up, ArrowDown: KeyTable.XK_Down };
+  if (map[e.key]) { rfb?.sendKey(map[e.key], e.code); e.preventDefault(); }
+});
+
+/* ---------- タッチ操作(直接 / トラックパッド) ---------- */
+let touchMode = localStorage.getItem('remo.touch') || 'direct';
+function applyTouch() {
+  const pad = touchMode === 'pad';
+  show($('pad'), pad);
+  show($('pointer'), pad);
+  $('touchLabel').textContent = pad ? 'パッド' : '直接';
+  if (pad) placePointer();
+}
+function toggleTouch() {
+  touchMode = touchMode === 'pad' ? 'direct' : 'pad';
+  try { localStorage.setItem('remo.touch', touchMode); } catch { /* 無視 */ }
+  applyTouch();
+  toast(touchMode === 'pad' ? 'トラックパッド操作:指でカーソルを動かし、タップでクリック' : '直接操作:触れた場所をクリック');
+}
+const cur = { x: 100, y: 100 };
+const scale = () => rfb?._display?.scale || 1;
+function canvasRect() { return $('stage').querySelector('canvas')?.getBoundingClientRect(); }
+function placePointer() {
+  const r = canvasRect();
+  if (!r) return;
+  const s = r.width / (rfb._fbWidth || 1);
+  Object.assign($('pointer').style, { left: `${r.left + cur.x * s}px`, top: `${r.top + cur.y * s}px` });
+}
+function mouse(mask) {
+  if (!rfb) return;
+  cur.x = Math.max(0, Math.min((rfb._fbWidth || 1) - 1, Math.round(cur.x)));
+  cur.y = Math.max(0, Math.min((rfb._fbHeight || 1) - 1, Math.round(cur.y)));
+  rfb._sendMouse(cur.x, cur.y, mask);
+  placePointer();
+}
+const pts = new Map();
+let gesture = null;
+let lastTap = 0;
+let dragging = false;
+$('pad').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  $('pad').setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() });
+  if (pts.size === 1) {
+    const now = performance.now();
+    dragging = now - lastTap < 300; // ダブルタップして押したまま → ドラッグ
+    if (dragging) mouse(1);
+    gesture = { n: 1, moved: 0, scroll: 0, t: now };
+  } else if (gesture) {
+    gesture.n = Math.max(gesture.n, pts.size);
+  }
+});
+$('pad').addEventListener('pointermove', (e) => {
+  const p = pts.get(e.pointerId);
+  if (!p || !gesture) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  gesture.moved += Math.abs(dx) + Math.abs(dy);
+  if (pts.size === 1) {
+    const k = 1.6 / scale();
+    cur.x += dx * k; cur.y += dy * k;
+    mouse(dragging ? 1 : 0);
+  } else if (pts.size === 2) {
+    gesture.scroll += dy;
+    while (Math.abs(gesture.scroll) > 28) {
+      const up = gesture.scroll > 0;
+      mouse(up ? 8 : 16); mouse(0);
+      gesture.scroll += up ? -28 : 28;
+    }
+  }
+});
+function padUp(e) {
+  if (!pts.has(e.pointerId)) return;
+  pts.delete(e.pointerId);
+  if (pts.size > 0 || !gesture) return;
+  const quick = performance.now() - gesture.t < 280 && gesture.moved < 12;
+  if (dragging) { mouse(0); dragging = false; }
+  else if (quick && gesture.n === 1) { mouse(1); mouse(0); lastTap = performance.now(); }
+  else if (quick && gesture.n === 2) { mouse(4); mouse(0); }
+  gesture = null;
+}
+$('pad').addEventListener('pointerup', padUp);
+$('pad').addEventListener('pointercancel', padUp);
+
+applyTouch();
+boot();

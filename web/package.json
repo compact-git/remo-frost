@@ -1,0 +1,14 @@
+{
+  "name": "remo-frost-web",
+  "version": "0.1.0",
+  "author": "compact",
+  "license": "MIT",
+  "dependencies": {
+    "@novnc/novnc": "^1.7.0",
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

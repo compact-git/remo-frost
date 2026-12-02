@@ -1,0 +1,22 @@
+# Remo Host を Linux(x86_64 / arm64)向けにビルドする
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd web && npm ci && node build.mjs
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu" }
+      - run: pip install ziglang && cargo install cargo-zigbuild
+      - run: cd host && cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28 && cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.28
+      - run: |
+          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
+          mkdir out
+          cp host/target/x86_64-unknown-linux-gnu/release/remo-host out/remo-host-v$V-linux-x86_64
+          cp host/target/aarch64-unknown-linux-gnu/release/remo-host out/remo-host-v$V-linux-arm64
+      - uses: actions/upload-artifact@v4
+        with: { name: remo-host-linux, path: out/* }

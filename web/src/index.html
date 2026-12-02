@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a1626">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Remo Frost">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Remo Frost Web</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>
+
+<!-- ログイン -->
+<main id="login" class="center hidden">
+  <form id="loginForm" class="glass card" autocomplete="on">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="52" height="52">
+      <div>
+        <h1>Remo Frost</h1>
+        <p class="sub" id="hostLabel">接続先を確認しています…</p>
+      </div>
+    </div>
+    <label>ユーザー名
+      <input id="user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    </label>
+    <label>パスワード
+      <input id="pass" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <p class="hint">接続先 PC のログインアカウントを入力してください</p>
+    <p id="loginError" class="error" role="alert"></p>
+    <button id="loginBtn" class="primary" type="submit">ログイン</button>
+    <a class="small-link" id="setupLink" href="#" target="_blank" rel="noopener">証明書の導入方法</a>
+    <p class="copy">© compact</p>
+  </form>
+</main>
+
+<!-- 接続中・エラー表示 -->
+<main id="status" class="center hidden">
+  <div class="glass card">
+    <div class="spinner" id="statusSpin"></div>
+    <h2 id="statusTitle">接続しています…</h2>
+    <p class="sub" id="statusText"></p>
+    <div class="row" id="statusActions">
+      <button id="retryBtn" class="primary hidden">再接続</button>
+      <button id="logoutBtn" class="ghost hidden">ログアウト</button>
+    </div>
+  </div>
+</main>
+
+<!-- リモート画面 -->
+<section id="session" class="hidden">
+  <div id="viewport"><div id="stage"></div></div>
+  <div id="pad" class="hidden" aria-hidden="true"></div>
+  <div id="pointer" class="hidden" aria-hidden="true"></div>
+
+  <button id="handle" class="glass handle" aria-label="メニュー"><span></span></button>
+
+  <nav id="toolbar" class="glass toolbar">
+    <div id="tabs" class="tabs" role="tablist"></div>
+    <div class="tools">
+      <button data-act="fullscreen" title="全画面"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>全画面</span></button>
+      <button data-act="keyboard" title="キーボード"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>キーボード</span></button>
+      <button data-act="keys" title="特殊キー"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="7" height="10" rx="2"/><rect x="14" y="7" width="7" height="10" rx="2"/></svg><span>特殊キー</span></button>
+      <button data-act="touch" title="タッチ操作" id="touchBtn"><svg viewBox="0 0 24 24"><path d="M9 11V5a2 2 0 0 1 4 0v6M13 10a2 2 0 0 1 4 0v3M9 11a2 2 0 0 0-4 0v2c0 4 3 7 7 7s7-3 7-7v-1"/></svg><span id="touchLabel">直接</span></button>
+      <button data-act="clipboard" title="コピペ"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/></svg><span>コピペ</span></button>
+      <button data-act="info" title="情報"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span>情報</span></button>
+      <button data-act="disconnect" class="danger" title="切断"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/></svg><span>切断</span></button>
+    </div>
+  </nav>
+
+  <!-- 特殊キー -->
+  <div id="keybar" class="glass keybar hidden">
+    <div class="mods">
+      <button data-mod="ctrl">Ctrl</button><button data-mod="alt">Alt</button><button data-mod="win">Win</button><button data-mod="shift">Shift</button>
+    </div>
+    <div class="keys" id="keyList"></div>
+  </div>
+
+  <!-- パネル(コピペ・情報) -->
+  <div id="panel" class="glass panel hidden" role="dialog">
+    <div class="panel-head"><h3 id="panelTitle"></h3><button class="x" id="panelClose" aria-label="閉じる">×</button></div>
+    <div id="panelClip" class="panel-body hidden">
+      <label>接続先へ送る<textarea id="clipOut" rows="3" placeholder="ここに貼り付けて「送る」を押し、接続先で Ctrl+V"></textarea></label>
+      <div class="row"><button class="primary" id="clipSend">送る</button></div>
+      <label>接続先でコピーした内容<textarea id="clipIn" rows="3" readonly></textarea></label>
+      <div class="row"><button class="ghost" id="clipCopy">この端末にコピー</button></div>
+      <p class="hint" id="clipNote"></p>
+    </div>
+    <div id="panelInfo" class="panel-body hidden"><dl id="infoList"></dl></div>
+  </div>
+
+  <!-- VNC パスワード -->
+  <div id="cred" class="center overlay hidden">
+    <form id="credForm" class="glass card">
+      <h2>画面サーバーのパスワード</h2>
+      <p class="sub">接続先の画面サーバーにパスワードが設定されています</p>
+      <input id="credPass" type="password" autocomplete="off">
+      <div class="row"><button class="primary" type="submit">送信</button></div>
+    </form>
+  </div>
+
+  <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true"></textarea>
+  <div id="toast" class="glass toast hidden" role="status"></div>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
