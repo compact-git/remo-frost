@@ -469,6 +469,16 @@ pub fn run_as_admin(args: &str) -> bool {
     r.0 as isize > 32
 }
 
+/// 指定の exe を管理者として起動する
+pub fn run_exe_as_admin(exe: &std::path::Path, args: &str) -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    let e = wide(&exe.to_string_lossy());
+    let a = wide(args);
+    let verb = wide("runas");
+    let r = unsafe { ShellExecuteW(None, PCWSTR(verb.as_ptr()), PCWSTR(e.as_ptr()), PCWSTR(a.as_ptr()), PCWSTR::null(), SW_SHOWNORMAL) };
+    r.0 as isize > 32
+}
+
 pub fn open_url(url: &str) {
     use windows::Win32::UI::Shell::ShellExecuteW;
     let u = wide(url);
@@ -488,3 +498,196 @@ pub fn attach_console() {
 
 #[allow(dead_code)]
 fn _unused(_: POINT) {}
+
+/* ---------------- タスクトレイのアイコン ---------------- */
+
+pub mod tray {
+    use super::wide;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::CreateBitmap;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Shell::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    /// メニューで選ばれたあとの動き
+    pub enum After {
+        Keep,
+        /// アイコンだけ消す(Remo Host は動き続ける)
+        Remove,
+        /// Remo Host を終了する
+        Exit,
+    }
+
+    pub const CMD_OPEN: u32 = 1;
+    pub const CMD_AUTOSTART: u32 = 2;
+    pub const CMD_TRAY: u32 = 3;
+    pub const CMD_STOP: u32 = 4;
+    pub const CMD_UNINSTALL: u32 = 5;
+
+    const WM_TRAY: u32 = WM_APP + 1;
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+    static mut HANDLER: Option<fn(u32) -> After> = None;
+    static mut AUTOSTART: Option<fn() -> bool> = None;
+    static mut TIP: [u16; 128] = [0; 128];
+
+    pub fn active() -> bool {
+        ACTIVE.load(Ordering::SeqCst)
+    }
+
+    fn icon() -> HICON {
+        let px: &[u8] = include_bytes!("../assets/tray32.bgra");
+        unsafe {
+            let color = CreateBitmap(32, 32, 1, 32, Some(px.as_ptr() as _));
+            let mask_bits = [0u8; 32 * 32 / 8];
+            let mask = CreateBitmap(32, 32, 1, 1, Some(mask_bits.as_ptr() as _));
+            let ii = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
+            CreateIconIndirect(&ii).unwrap_or_default()
+        }
+    }
+
+    fn data(hwnd: HWND) -> NOTIFYICONDATAW {
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hwnd,
+            uID: 1,
+            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+            uCallbackMessage: WM_TRAY,
+            hIcon: icon(),
+            ..Default::default()
+        };
+        unsafe {
+            nid.szTip = *std::ptr::addr_of!(TIP);
+        }
+        nid
+    }
+
+    fn add(hwnd: HWND) {
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_ADD, &data(hwnd));
+        }
+    }
+
+    fn remove(hwnd: HWND) {
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &data(hwnd));
+        }
+    }
+
+    fn item(m: HMENU, flags: MENU_ITEM_FLAGS, id: u32, text: &str) {
+        let t = wide(text);
+        unsafe {
+            let _ = AppendMenuW(m, flags, id as usize, PCWSTR(t.as_ptr()));
+        }
+    }
+
+    fn menu(hwnd: HWND) {
+        unsafe {
+            let Ok(m) = CreatePopupMenu() else { return };
+            let title = String::from_utf16_lossy(&*std::ptr::addr_of!(TIP)).trim_end_matches('\0').to_string();
+            item(m, MF_STRING | MF_GRAYED, 0, &title);
+            item(m, MF_SEPARATOR, 0, "");
+            item(m, MF_STRING, CMD_OPEN, "接続先のアドレスと QR コードを表示");
+            item(m, MF_SEPARATOR, 0, "");
+            let auto = (*std::ptr::addr_of!(AUTOSTART)).map(|f| f()).unwrap_or(false);
+            item(m, MF_STRING | if auto { MF_CHECKED } else { MF_UNCHECKED }, CMD_AUTOSTART, "Windows の起動時に自動で開始する");
+            item(m, MF_STRING | MF_CHECKED, CMD_TRAY, "タスクトレイにアイコンを表示する");
+            item(m, MF_SEPARATOR, 0, "");
+            item(m, MF_STRING, CMD_STOP, "Remo Host を停止");
+            item(m, MF_STRING, CMD_UNINSTALL, "アンインストール…");
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let _ = SetForegroundWindow(hwnd);
+            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, None, hwnd, None).0 as u32;
+            let _ = DestroyMenu(m);
+            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+            if cmd == 0 {
+                return;
+            }
+            let Some(h) = *std::ptr::addr_of!(HANDLER) else { return };
+            match h(cmd) {
+                After::Keep => {}
+                After::Remove => {
+                    remove(hwnd);
+                    let _ = DestroyWindow(hwnd);
+                }
+                After::Exit => {
+                    remove(hwnd);
+                    std::process::exit(0);
+                }
+            }
+        }
+    }
+
+    unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe {
+            if msg == WM_TRAY {
+                let ev = (l.0 as u32) & 0xFFFF;
+                if ev == WM_RBUTTONUP || ev == WM_LBUTTONUP || ev == WM_CONTEXTMENU {
+                    menu(hwnd);
+                }
+                return LRESULT(0);
+            }
+            if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::SeqCst) {
+                // エクスプローラーが再起動したらアイコンを出し直す
+                add(hwnd);
+                return LRESULT(0);
+            }
+            if msg == WM_DESTROY {
+                PostQuitMessage(0);
+                return LRESULT(0);
+            }
+            DefWindowProcW(hwnd, msg, w, l)
+        }
+    }
+
+    /// 別スレッドでアイコンを出す。handler はメニューで選ばれた項目を処理する
+    pub fn spawn(tip: &str, handler: fn(u32) -> After, autostart: fn() -> bool) {
+        if ACTIVE.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        unsafe {
+            HANDLER = Some(handler);
+            AUTOSTART = Some(autostart);
+            let w: Vec<u16> = tip.encode_utf16().take(127).collect();
+            let t = &mut *std::ptr::addr_of_mut!(TIP);
+            *t = [0; 128];
+            t[..w.len()].copy_from_slice(&w);
+        }
+        std::thread::spawn(|| unsafe {
+            let class = wide("RemoHostTray");
+            let inst = GetModuleHandleW(None).unwrap_or_default();
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: inst.into(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default() };
+            RegisterClassW(&wc);
+            let tb = wide("TaskbarCreated");
+            TASKBAR_CREATED.store(RegisterWindowMessageW(PCWSTR(tb.as_ptr())), Ordering::SeqCst);
+            let title = wide("Remo Host");
+            let Ok(hwnd) = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(class.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WS_OVERLAPPED,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(inst.into()),
+                None,
+            ) else {
+                ACTIVE.store(false, Ordering::SeqCst);
+                return;
+            };
+            add(hwnd);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            ACTIVE.store(false, Ordering::SeqCst);
+        });
+    }
+}

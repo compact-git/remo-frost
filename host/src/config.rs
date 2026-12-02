@@ -28,6 +28,8 @@ pub struct Config {
     pub local_user: String,
     /// Remo Host 独自のパスワード(ハッシュ。remo-host set-password で設定)
     pub local_password: String,
+    /// Windows: タスクトレイにアイコンを出す
+    pub tray: bool,
 }
 
 impl Default for Config {
@@ -44,6 +46,7 @@ impl Default for Config {
             transfer_limit_mb: 2048,
             local_user: "remo".into(),
             local_password: String::new(),
+            tray: true,
         }
     }
 }

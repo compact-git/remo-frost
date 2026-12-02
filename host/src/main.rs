@@ -51,6 +51,7 @@ fn main() {
         "set-name" => set_name(args.get(1).map(String::as_str)),
         "clear-name" => clear_name(),
         "set-password" => set_password(),
+        "show-tray" => show_tray(),
         "clear-password" => clear_password(),
         "install" => install(),
         "uninstall" => uninstall(),
@@ -131,6 +132,8 @@ fn run() -> Result<()> {
         let http_addr = SocketAddr::from(([0, 0, 0, 0], cfg.http_port));
         let http = tokio::net::TcpListener::bind(http_addr).await.with_context(|| format!("ポート {} を使えません", cfg.http_port))?;
 
+        #[cfg(windows)]
+        tray_watch();
         tracing::info!("Remo Host {} を起動しました(PC名: {})", env!("CARGO_PKG_VERSION"), sys::pc_name());
         for a in sys::addresses(&cfg) {
             tracing::info!("接続用アドレス({}): {}", a.label, a.url);
@@ -185,6 +188,14 @@ fn set_password() -> Result<()> {
     println!("独自のパスワードを設定しました。ログイン名「{}」とこのパスワードでも入れます。", cfg.local_user);
     restart_service();
     Ok(())
+}
+
+/// タスクトレイのアイコンを表示する設定に戻す(動いている Remo Host が数秒で拾う)
+fn show_tray() -> Result<()> {
+    let home = config::home_dir();
+    let mut c = config::load(&home)?;
+    c.tray = true;
+    config::save(&home, &c)
 }
 
 fn clear_password() -> Result<()> {
@@ -389,8 +400,30 @@ fn install_dir() -> std::path::PathBuf {
 }
 
 #[cfg(windows)]
-fn installed() -> bool {
-    install_dir().join("remo-host.exe").exists() && hidden("schtasks", &["/Query", "/TN", TASK])
+fn installed_exe() -> std::path::PathBuf {
+    install_dir().join("remo-host.exe")
+}
+
+#[cfg(windows)]
+fn task_exists() -> bool {
+    hidden("schtasks", &["/Query", "/TN", TASK])
+}
+
+#[cfg(windows)]
+fn create_task(exe: &std::path::Path) -> bool {
+    let tr = format!("\"{}\" run", exe.display());
+    hidden("schtasks", &["/Create", "/TN", TASK, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"])
+}
+
+#[cfg(windows)]
+fn delete_task() -> bool {
+    hidden("schtasks", &["/Delete", "/TN", TASK, "/F"])
+}
+
+/// Remo Host が動いているか(証明書の導入ページの待ち受けで判断)
+#[cfg(windows)]
+fn running(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_millis(500)).is_ok()
 }
 
 #[cfg(windows)]
@@ -399,37 +432,137 @@ fn shortcut_path() -> std::path::PathBuf {
     std::path::PathBuf::from(pd).join("Microsoft\\Windows\\Start Menu\\Programs\\Remo Host の接続先.url")
 }
 
+/// 設定で「表示する」になっていればトレイのアイコンを出す(あとから表示に戻したときも拾う)
 #[cfg(windows)]
-fn windows_double_click() -> Result<()> {
-    if installed() {
-        // インストール済みのものと違う exe を開いたときは、置き換えるか確かめる
-        let me = std::env::current_exe()?;
-        let inst = install_dir().join("remo-host.exe");
-        let same = std::fs::canonicalize(&me).ok() == std::fs::canonicalize(&inst).ok();
-        if !same && std::fs::read(&me).ok() != std::fs::read(&inst).ok() {
-            if win::message_box(
-                &format!("この PC には別の版の Remo Host が入っています。\n\nこの版(v{})に置き換えますか?\n設定と証明書はそのまま引き継ぎます。", env!("CARGO_PKG_VERSION")),
-                true,
-            ) {
-                if !win::run_as_admin("install") {
-                    bail!("管理者として実行できませんでした");
-                }
-                return Ok(());
+fn tray_watch() {
+    std::thread::spawn(|| loop {
+        if let Ok(cfg) = config::load(&config::home_dir()) {
+            if cfg.tray && !win::tray::active() {
+                let name = if cfg.alias.is_empty() { sys::pc_name() } else { format!("{}・{}", cfg.alias, sys::pc_name()) };
+                win::tray::spawn(&format!("Remo Host v{}({name})", env!("CARGO_PKG_VERSION")), tray_command, task_exists);
             }
         }
-        let _ = hidden("schtasks", &["/Run", "/TN", TASK]);
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        let cfg = config::load(&config::home_dir())?;
-        win::open_url(&format!("http://localhost:{}/", cfg.http_port));
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    });
+}
+
+#[cfg(windows)]
+fn tray_command(cmd: u32) -> win::tray::After {
+    use win::tray::*;
+    let home = config::home_dir();
+    match cmd {
+        CMD_OPEN => {
+            let port = config::load(&home).map(|c| c.http_port).unwrap_or(8480);
+            win::open_url(&format!("http://localhost:{port}/"));
+            After::Keep
+        }
+        CMD_AUTOSTART => {
+            if task_exists() {
+                if delete_task() {
+                    win::message_box("Windows の起動時に自動で開始しないようにしました。\n\nいまの Remo Host は動き続けます。止めるときはメニューの「Remo Host を停止」を選んでください。", false);
+                }
+            } else {
+                let exe = std::env::current_exe().unwrap_or_else(|_| installed_exe());
+                if create_task(&exe) {
+                    win::message_box("Windows の起動時(ログオン時)に自動で開始するようにしました。", false);
+                } else {
+                    win::message_box("自動で開始する設定にできませんでした。", false);
+                }
+            }
+            After::Keep
+        }
+        CMD_TRAY => {
+            if !win::message_box("タスクトレイのアイコンを消しますか?\n\nRemo Host は動き続けます。もう一度アイコンを出すには、Remo Host(remo-host.exe)をダブルクリックしてください。", true) {
+                return After::Keep;
+            }
+            if let Ok(mut c) = config::load(&home) {
+                c.tray = false;
+                let _ = config::save(&home, &c);
+            }
+            After::Remove
+        }
+        CMD_STOP => {
+            let auto = task_exists();
+            let note = if auto { "次にログオンしたときに、また自動で開始します。" } else { "もう一度使うときは、Remo Host(remo-host.exe)をダブルクリックしてください。" };
+            if win::message_box(&format!("Remo Host を停止しますか?\n接続中の画面は切断されます。\n\n{note}"), true) {
+                tracing::info!("タスクトレイから停止しました");
+                return After::Exit;
+            }
+            After::Keep
+        }
+        CMD_UNINSTALL => {
+            if !win::message_box("Remo Host をアンインストールしますか?\n\n自動で開始する設定、ファイアウォールの設定、スタートメニューの項目を消して、Remo Host を停止します。設定と証明書は残ります。", true) {
+                return After::Keep;
+            }
+            let _ = delete_task();
+            let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+            let _ = std::fs::remove_file(shortcut_path());
+            // 実行中の exe は自分では消せないので、終了後に消す
+            let dir = install_dir();
+            let cmdline = format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
+            {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("cmd").args(["/C", &cmdline]).creation_flags(0x0800_0000).spawn();
+            }
+            win::message_box("Remo Host をアンインストールしました。", false);
+            After::Exit
+        }
+        _ => After::Keep,
+    }
+}
+
+#[cfg(windows)]
+fn windows_double_click() -> Result<()> {
+    let inst = installed_exe();
+    if !inst.exists() {
+        if win::message_box(
+            "Remo Host をこの PC にインストールしますか?\n\nインストールすると、ほかの端末のブラウザからこの PC の画面を操作できるようになります(同じ LAN 内のみ)。",
+            true,
+        ) && !win::run_as_admin("install")
+        {
+            bail!("管理者として実行できませんでした");
+        }
         return Ok(());
     }
-    if win::message_box(
-        "Remo Host をこの PC にインストールしますか?\n\nインストールすると、ほかの端末のブラウザからこの PC の画面を操作できるようになります(同じ LAN 内のみ)。",
-        true,
-    ) && !win::run_as_admin("install")
-    {
-        bail!("管理者として実行できませんでした");
+    // インストール済みのものと違う exe を開いたときは、置き換えるか確かめる
+    let me = std::env::current_exe()?;
+    let same = std::fs::canonicalize(&me).ok() == std::fs::canonicalize(&inst).ok();
+    if !same && std::fs::read(&me).ok() != std::fs::read(&inst).ok() {
+        if win::message_box(
+            &format!("この PC には別の版の Remo Host が入っています。\n\nこの版(v{})に置き換えますか?\n設定と証明書はそのまま引き継ぎます。", env!("CARGO_PKG_VERSION")),
+            true,
+        ) {
+            if !win::run_as_admin("install") {
+                bail!("管理者として実行できませんでした");
+            }
+            return Ok(());
+        }
     }
+    let home = config::home_dir();
+    let mut cfg = config::load(&home)?;
+    // タスクトレイのアイコンを消していたら、出すか確かめる(動いている Remo Host が数秒で拾う)
+    if !cfg.tray && win::message_box("タスクトレイに Remo Host のアイコンを表示しますか?", true) {
+        cfg.tray = true;
+        if config::save(&home, &cfg).is_err() {
+            // 設定ファイルは管理者でないと書けないことがある
+            let _ = win::run_exe_as_admin(&inst, "show-tray");
+        }
+    }
+    // 止まっていたら起動する
+    if !running(cfg.http_port) {
+        if task_exists() {
+            let _ = hidden("schtasks", &["/Run", "/TN", TASK]);
+        } else if !win::run_exe_as_admin(&inst, "run") {
+            bail!("Remo Host を起動できませんでした");
+        }
+        for _ in 0..20 {
+            if running(cfg.http_port) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    }
+    win::open_url(&format!("http://localhost:{}/", cfg.http_port));
     Ok(())
 }
 
@@ -464,8 +597,7 @@ fn install() -> Result<()> {
     if !config::config_path(&home).exists() {
         config::save(&home, &config::Config::default())?;
     }
-    let tr = format!("\"{d}\" run");
-    if !hidden("schtasks", &["/Create", "/TN", TASK, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"]) {
+    if !create_task(&dest) {
         bail!("自動起動の登録に失敗しました");
     }
     let cfg = config::load(&home)?;
