@@ -125,8 +125,9 @@
   <div id="cred" class="center overlay hidden">
     <form id="credForm" class="glass card">
       <h2>画面サーバーのパスワード</h2>
-      <p class="sub">接続先の画面サーバーにパスワードが設定されています</p>
-      <input id="credPass" type="password" autocomplete="off">
+      <p class="sub">接続先の画面サーバーのログイン情報を入れてください</p>
+      <input id="credUser" class="hidden" placeholder="ユーザー名" autocapitalize="off" autocomplete="off">
+      <input id="credPass" type="password" placeholder="パスワード" autocomplete="off">
       <div class="row"><button class="primary" type="submit">送信</button></div>
     </form>
   </div>

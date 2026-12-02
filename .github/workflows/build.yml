@@ -1,6 +1,12 @@
-# Remo Host を Linux(x86_64 / arm64)と Windows(x64)向けにビルドする
+# Remo Host をビルドする。v から始まるタグを付けると Releases に公開する
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -18,6 +24,9 @@ jobs:
           mkdir out
           cp host/target/x86_64-unknown-linux-gnu/release/remo-host out/remo-host-v$V-linux-x86_64
           cp host/target/aarch64-unknown-linux-gnu/release/remo-host out/remo-host-v$V-linux-arm64
+          sh scripts/build-deb.sh $V amd64 out/remo-host-v$V-linux-x86_64 out
+          sh scripts/build-deb.sh $V arm64 out/remo-host-v$V-linux-arm64 out
+          cp scripts/install.sh scripts/uninstall.sh out/
       - uses: actions/upload-artifact@v6
         with: { name: remo-host-linux, path: out/* }
   windows:
@@ -29,10 +38,52 @@ jobs:
       - run: cd web && npm ci && node build.mjs
       - uses: dtolnay/rust-toolchain@stable
       - run: cd host && cargo build --release
-      - shell: bash
+      - shell: pwsh
         run: |
-          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
-          mkdir out
-          cp host/target/release/remo-host.exe out/remo-host-v$V-windows-x64.exe
+          $V = (Select-String -Path host/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item host/target/release/remo-host.exe "out/remo-host-v$V-windows-x64.exe"
+          Compress-Archive -Path "out/remo-host-v$V-windows-x64.exe" -DestinationPath "out/remo-host-v$V-windows-x64.zip"
+          Remove-Item "out/remo-host-v$V-windows-x64.exe"
       - uses: actions/upload-artifact@v6
         with: { name: remo-host-windows, path: out/* }
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: cd web && npm ci && node build.mjs
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+      - run: cd host && cargo build --release --target aarch64-apple-darwin && cargo build --release --target x86_64-apple-darwin
+      - run: |
+          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
+          mkdir out
+          lipo -create -output out/remo-host-v$V-macos-universal host/target/aarch64-apple-darwin/release/remo-host host/target/x86_64-apple-darwin/release/remo-host
+      - uses: actions/upload-artifact@v6
+        with: { name: remo-host-macos, path: out/* }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { path: dist, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=${GITHUB_REF_NAME}
+          cat > notes.md <<NOTES
+          ## Remo Host ${TAG}
+
+          | 見られる側の OS | 入れ方 |
+          |---|---|
+          | Windows 10 / 11 | \`remo-host-${TAG}-windows-x64.zip\` を展開し、中の exe をダブルクリック |
+          | Linux(Ubuntu / Debian / Raspberry Pi OS など) | ターミナルで \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh \\| sudo sh\` または .deb を入れる |
+          | Mac | ターミナルで上と同じ 1 行を実行 |
+
+          操作する側(スマホ・PC)はブラウザだけで使えます。
+          NOTES
+          gh release create "$TAG" dist/* --title "Remo Host $TAG" --notes-file notes.md

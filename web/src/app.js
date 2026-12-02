@@ -102,7 +102,14 @@ function connect() {
   rfb.background = '#000';
   rfb.addEventListener('connect', onConnect);
   rfb.addEventListener('disconnect', onDisconnect);
-  rfb.addEventListener('credentialsrequired', () => { show($('cred')); $('credPass').focus(); });
+  rfb.addEventListener('credentialsrequired', (e) => {
+    // Mac の画面共有はユーザー名も求める
+    const needUser = (e.detail?.types || []).includes('username');
+    show($('credUser'), needUser);
+    if (needUser && !$('credUser').value) $('credUser').value = sess.user || '';
+    show($('cred'));
+    (needUser && !$('credUser').value ? $('credUser') : $('credPass')).focus();
+  });
   rfb.addEventListener('securityfailure', (e) => {
     status('画面サーバーの認証に失敗しました', e.detail.reason || '', { spin: false, retry: true, logout: true });
   });
@@ -136,7 +143,9 @@ function onDisconnect(e) {
 $('credForm').addEventListener('submit', (e) => {
   e.preventDefault();
   show($('cred'), false);
-  rfb.sendCredentials({ password: $('credPass').value });
+  const c = { password: $('credPass').value };
+  if (!$('credUser').classList.contains('hidden')) c.username = $('credUser').value;
+  rfb.sendCredentials(c);
   $('credPass').value = '';
 });
 

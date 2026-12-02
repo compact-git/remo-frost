@@ -3,7 +3,7 @@
 ブラウザで接続先 PC の実機画面を操作するリモートデスクトップです。
 接続先(見られる側)に **Remo Host** を入れると、閲覧側はブラウザだけで使えます。
 
-## いまできること(v0.2.0)
+## いまできること
 
 | 項目 | 状態 |
 |---|---|
@@ -19,13 +19,16 @@
 | 証明書(自前の認証局) | ○ 自動作成、IP が変わったら自動で発行し直し |
 | 音声・ファイル転送、Linux での日本語コピペ | 今後対応 |
 | RDP(FreeRDP shadow / xrdp) | 今後対応 |
-| Mac 版 Remo Host | 今後対応 |
+| Mac 版 Remo Host | 試験中(画面と操作のみ。音声・日本語コピペは今後対応) |
 
 ## 配布物
 
-GitHub Actions(`.github/workflows/build.yml`)で、次の実行ファイルを作ります。Web アプリは Remo Host に埋め込まれています。
+「Releases」に次のファイルを置いています(`v` から始まるタグを付けると自動で作られます)。Web アプリは Remo Host に埋め込まれています。
 
-- `remo-host-v<版>-windows-x64.exe` … Windows 10 / 11 用
+- `remo-host-v<版>-windows-x64.zip` … Windows 10 / 11 用(中の exe をダブルクリック)
+- `remo-host-v<版>-macos-universal` … Mac 用(1 行コマンドで入れます)
+- `remo-host_<版>_amd64.deb` / `remo-host_<版>_arm64.deb` … Ubuntu / Debian / Raspberry Pi OS 用
+- `install.sh` / `uninstall.sh` … Linux / Mac 用の 1 行コマンドで使うスクリプト
 - `remo-host-v<版>-linux-x86_64` … Linux x86_64 用
 - `remo-host-v<版>-linux-arm64` … Linux arm64(Raspberry Pi など)用
 
@@ -33,7 +36,7 @@ Linux 版は glibc 2.28 以降(Debian 10 / Ubuntu 20.04 / Raspberry Pi OS buster
 
 ## 接続先(Windows)での導入
 
-1. `remo-host-v<版>-windows-x64.exe` をダブルクリックし、「インストールしますか?」で「はい」を選びます
+1. `remo-host-v<版>-windows-x64.zip` を展開し、中の exe をダブルクリックし、「インストールしますか?」で「はい」を選びます
    - 「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」を選びます
 2. 管理者の確認で「はい」を選ぶと、Program Files に置かれ、ログオン時に自動で起動するよう登録されます
 3. ブラウザに接続用のアドレス(別名・PC名・IP)と QR コードが表示されます。あとで見るときはスタートメニューの「Remo Host の接続先」を開きます
@@ -48,32 +51,35 @@ Windows 版の注意:
 - 接続先でだれかがログオンしている間に使えます(ログオン画面・ロック画面・管理者確認の画面は映りません)
 - ヘッドレスで使う場合は、ダミー HDMI プラグを挿してください
 
-## 接続先(Linux)での導入
+## 接続先(Linux / Mac)での導入
 
-1. x11vnc を同じ PC 内だけで待ち受けるように起動しておきます(ログインの関門は Remo Host が受け持ちます)
+ターミナルで次の 1 行を実行します(CPU の種類に合う版が自動で入り、常駐の登録まで済みます)。
 
-   ```
-   x11vnc -display :0 -localhost -nopw -forever -shared
-   ```
+```
+curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/install.sh | sudo sh
+```
 
-   すでに x11vnc がパスワード付きで動いている場合は、そのままでも使えます(接続時にパスワードを聞かれます)。
+Ubuntu / Debian / Raspberry Pi OS では、Releases にある `remo-host_<版>_amd64.deb`(Raspberry Pi などは `_arm64.deb`)でも入れられます。
 
-2. Remo Host を常駐サービスとして登録します
+```
+sudo apt install ./remo-host_<版>_arm64.deb
+```
 
-   ```
-   chmod +x remo-host-v0.1.0-linux-x86_64
-   sudo ./remo-host-v0.1.0-linux-x86_64 install
-   ```
+Linux では、画面を出すサーバー(x11vnc など)を同じ PC 内だけで待ち受けるように起動しておきます(ログインの関門は Remo Host が受け持ちます)。
 
-   `/usr/local/bin/remo-host` に置かれ、systemd に登録されて起動します。最後に接続用アドレスと QR コードが表示されます。
+```
+x11vnc -display :0 -localhost -nopw -forever -shared
+```
 
-3. 分かりやすい別名を付ける場合(任意)
+Mac では「システム設定」→「一般」→「共有」→「画面共有」をオンにしてください。接続するときに Mac のユーザー名とパスワードを聞かれます。
 
-   ```
-   sudo remo-host set-name remo
-   ```
+アンインストール:
 
-   `https://remo.local:8443` で開けるようになります。PC名と IP でも引き続き開けます。
+```
+curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/uninstall.sh | sudo sh
+```
+
+分かりやすい別名を付ける場合(任意): `sudo remo-host set-name remo`
 
 ## 閲覧側(スマホ・PC)での使い方
 
