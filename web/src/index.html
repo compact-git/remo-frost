@@ -68,12 +68,30 @@
       <button data-act="fullscreen" title="全画面"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>全画面</span></button>
       <button data-act="keyboard" title="キーボード"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>キーボード</span></button>
       <button data-act="keys" title="特殊キー"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="7" height="10" rx="2"/><rect x="14" y="7" width="7" height="10" rx="2"/></svg><span>特殊キー</span></button>
-      <button data-act="touch" title="タッチ操作" id="touchBtn"><svg viewBox="0 0 24 24"><path d="M9 11V5a2 2 0 0 1 4 0v6M13 10a2 2 0 0 1 4 0v3M9 11a2 2 0 0 0-4 0v2c0 4 3 7 7 7s7-3 7-7v-1"/></svg><span id="touchLabel">直接</span></button>
+      <button data-act="touch" title="タッチ操作の切り替え" id="touchBtn">
+        <svg viewBox="0 0 24 24" id="icoFinger"><path d="M9 11V5a2 2 0 0 1 4 0v6M13 10a2 2 0 0 1 4 0v3M9 11a2 2 0 0 0-4 0v2c0 4 3 7 7 7s7-3 7-7v-1"/></svg>
+        <svg viewBox="0 0 24 24" id="icoMouse" class="hidden"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6M6 10h12"/></svg>
+        <span id="touchLabel">直接</span></button>
+      <button data-act="zoom" title="拡大縮小" id="zoomBtn"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/></svg><span>拡大縮小</span></button>
       <button data-act="clipboard" title="コピペ"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/></svg><span>コピペ</span></button>
       <button data-act="info" title="情報"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span>情報</span></button>
       <button data-act="disconnect" class="danger" title="切断"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/></svg><span>切断</span></button>
+      <button data-act="hide" title="メニューを隠す"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>隠す</span></button>
     </div>
   </nav>
+
+  <!-- 拡大縮小モード:表示する場所と倍率だけを決める(接続先には何も送らない) -->
+  <div id="zoomLayer" class="hidden" aria-hidden="true"></div>
+  <div id="zoombar" class="glass zoombar hidden">
+    <span class="zt">拡大縮小</span>
+    <button id="zoomOut" aria-label="縮小">−</button>
+    <input id="zoomSlider" type="range" min="50" max="600" step="5" value="100" aria-label="倍率">
+    <button id="zoomIn" aria-label="拡大">+</button>
+    <span id="zoomPct" class="zp">100%</span>
+    <button id="zoomReset" class="ghostbtn">全体</button>
+    <button id="zoomDone" class="donebtn">完了</button>
+    <p class="zh" id="zoomHint"></p>
+  </div>
 
   <!-- 特殊キー -->
   <div id="keybar" class="glass keybar hidden">

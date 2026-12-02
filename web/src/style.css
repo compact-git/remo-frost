@@ -150,3 +150,18 @@ dd { margin: 0; word-break: break-all; }
 @media (max-width: 520px) {
   .tools button { min-width: 48px; padding: 6px 4px; font-size: 10px; }
 }
+
+/* 拡大縮小モード */
+#zoomLayer { position: absolute; inset: 0; z-index: 5; touch-action: none; cursor: grab; outline: 2px solid rgba(143, 220, 255, .55); outline-offset: -2px; }
+#zoomLayer.dragging { cursor: grabbing; }
+.zoombar {
+  position: absolute; z-index: 8; left: 50%; bottom: calc(10px + var(--safe-b)); transform: translateX(-50%);
+  width: min(560px, calc(100vw - 16px)); border-radius: var(--r); padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.zoombar .zt { font-size: 12px; color: var(--ice); font-weight: 700; }
+.zoombar input[type=range] { flex: 1; min-width: 120px; padding: 0; accent-color: var(--ice); background: none; border: none; box-shadow: none; }
+.zoombar > button { min-width: 36px; height: 34px; border-radius: 10px; background: rgba(0,0,0,.25); border: 1px solid var(--line); font-size: 16px; }
+.zoombar .zp { min-width: 46px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.zoombar .ghostbtn { font-size: 12px; padding: 0 10px; }
+.zoombar .donebtn { font-size: 13px; padding: 0 14px; background: var(--ice); color: #04131f; font-weight: 700; border: none; }
+.zoombar .zh { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--ink2); text-align: center; }

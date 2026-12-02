@@ -160,27 +160,67 @@ function buildTabs() {
 
 function setTab(key) {
   current = key;
+  resetView();
   try { localStorage.setItem('remo.tab', key); } catch { /* 無視 */ }
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === key));
   layout();
 }
 
-// 指定のモニターだけが画面いっぱいに映るよう、描画領域の大きさと位置を合わせる
-function layout() {
-  const vp = $('viewport').getBoundingClientRect();
-  const st = $('stage').style;
+// 表示の倍率と位置(接続先には送らない、この端末での見え方だけ)
+const vw = { z: 1, cx: null, cy: null };
+const ZMIN = 0.5, ZMAX = 6;
+function region() {
   const fbW = rfb?._fbWidth || 0, fbH = rfb?._fbHeight || 0;
   const m = current === 'all' ? null : monitors()[Number(current)];
-  if (!m || !fbW) {
+  return m || { x: 0, y: 0, w: fbW, h: fbH };
+}
+function resetView() { vw.z = 1; vw.cx = null; vw.cy = null; updateZoomUi(); }
+function scales() {
+  const vp = $('viewport').getBoundingClientRect();
+  const r = region();
+  const fit = Math.min(vp.width / (r.w || 1), vp.height / (r.h || 1));
+  return { vp, r, fit, S: fit * vw.z };
+}
+
+// 選んだモニターの、決めた倍率・位置で映るよう、描画領域の大きさと位置を合わせる
+function layout() {
+  const st = $('stage').style;
+  const fbW = rfb?._fbWidth || 0, fbH = rfb?._fbHeight || 0;
+  const { vp, r, S } = scales();
+  if (!fbW) {
     Object.assign(st, { left: '0px', top: '0px', width: `${vp.width}px`, height: `${vp.height}px` });
-    if (touchMode === 'pad') requestAnimationFrame(placePointer);
     return;
   }
-  const s = Math.min(vp.width / m.w, vp.height / m.h);
-  const left = (vp.width - m.w * s) / 2 - m.x * s;
-  const top = (vp.height - m.h * s) / 2 - m.y * s;
-  Object.assign(st, { left: `${left}px`, top: `${top}px`, width: `${fbW * s}px`, height: `${fbH * s}px` });
+  if (vw.cx === null) { vw.cx = r.x + r.w / 2; vw.cy = r.y + r.h / 2; }
+  vw.cx = Math.max(0, Math.min(fbW, vw.cx));
+  vw.cy = Math.max(0, Math.min(fbH, vw.cy));
+  const left = vp.width / 2 - vw.cx * S;
+  const top = vp.height / 2 - vw.cy * S;
+  Object.assign(st, { left: `${left}px`, top: `${top}px`, width: `${fbW * S}px`, height: `${fbH * S}px` });
   if (touchMode === 'pad') requestAnimationFrame(placePointer);
+}
+
+// 画面上の点(sx, sy)を動かさずに倍率を変える
+function zoomTo(z, sx, sy) {
+  const { vp, S } = scales();
+  if (sx === undefined) { sx = vp.width / 2; sy = vp.height / 2; }
+  const px = vw.cx + (sx - vp.width / 2) / S, py = vw.cy + (sy - vp.height / 2) / S;
+  vw.z = Math.max(ZMIN, Math.min(ZMAX, z));
+  const S2 = scales().S;
+  vw.cx = px - (sx - vp.width / 2) / S2;
+  vw.cy = py - (sy - vp.height / 2) / S2;
+  layout();
+  updateZoomUi();
+}
+function panBy(dx, dy) {
+  const { S } = scales();
+  vw.cx -= dx / S; vw.cy -= dy / S;
+  layout();
+}
+function updateZoomUi() {
+  const pct = Math.round(vw.z * 100);
+  $('zoomSlider').value = String(pct);
+  $('zoomPct').textContent = `${pct}%`;
 }
 window.addEventListener('resize', () => requestAnimationFrame(layout));
 let lastFb = '';
@@ -194,12 +234,17 @@ setInterval(() => {
 const bar = $('toolbar');
 let hideTimer;
 function showToolbar() { bar.classList.remove('off'); hideToolbarSoon(); }
+// スマホでは触れたあと「上に乗ったまま」と判定され続けるので、マウスのときだけ見る
+let mouseOnBar = false;
+bar.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') mouseOnBar = true; });
+bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { mouseOnBar = false; hideToolbarSoon(); } });
 function hideToolbarSoon() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
-    if (!bar.matches(':hover') && $('panel').classList.contains('hidden')) bar.classList.add('off');
+    if (!mouseOnBar && $('panel').classList.contains('hidden')) bar.classList.add('off');
   }, 3500);
 }
+function hideToolbar() { clearTimeout(hideTimer); mouseOnBar = false; bar.classList.add('off'); }
 $('handle').onclick = () => (bar.classList.contains('off') ? showToolbar() : bar.classList.add('off'));
 // 画面の上端にマウスを寄せるとツールバーを出す(noVNC がイベントを止めるため capture で受ける)
 document.addEventListener('mousemove', (e) => { if (e.clientY < 12 && !$('session').classList.contains('hidden')) showToolbar(); }, true);
@@ -208,7 +253,7 @@ bar.addEventListener('pointerdown', hideToolbarSoon);
 bar.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  ({ fullscreen, keyboard, keys, touch: toggleTouch, clipboard, info: openInfo, disconnect })[b.dataset.act]();
+  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, clipboard, info: openInfo, disconnect, hide: hideToolbar })[b.dataset.act]();
 });
 
 async function fullscreen() {
@@ -365,6 +410,8 @@ function applyTouch() {
   show($('pad'), pad);
   show($('pointer'), pad);
   $('touchLabel').textContent = pad ? 'パッド' : '直接';
+  show($('icoMouse'), pad);
+  show($('icoFinger'), !pad);
   if (pad) placePointer();
 }
 function toggleTouch() {
@@ -437,6 +484,66 @@ function padUp(e) {
 }
 $('pad').addEventListener('pointerup', padUp);
 $('pad').addEventListener('pointercancel', padUp);
+
+/* ---------- 拡大縮小モード(この端末での見え方だけを変える) ---------- */
+let zoomMode = false;
+function toggleZoom() {
+  zoomMode = !zoomMode;
+  show($('zoomLayer'), zoomMode);
+  show($('zoombar'), zoomMode);
+  $('zoomBtn').classList.toggle('on', zoomMode);
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  $('zoomHint').textContent = touch
+    ? '指2本で広げる/つまむと拡大縮小、指でなぞると映す場所を移動します。接続先には何も送りません'
+    : 'スライダーかホイールで拡大縮小、ドラッグで映す場所を移動します。接続先には何も送りません';
+  updateZoomUi();
+  if (zoomMode) hideToolbar();
+}
+$('zoomDone').onclick = () => { if (zoomMode) toggleZoom(); };
+$('zoomReset').onclick = () => { resetView(); layout(); };
+$('zoomIn').onclick = () => zoomTo(vw.z * 1.25);
+$('zoomOut').onclick = () => zoomTo(vw.z / 1.25);
+$('zoomSlider').addEventListener('input', (e) => zoomTo(Number(e.target.value) / 100));
+{
+  const zl = $('zoomLayer');
+  const zp = new Map();
+  let pinch = null;
+  const mid = () => { const a = [...zp.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) }; };
+  zl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    zl.setPointerCapture(e.pointerId);
+    zp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    zl.classList.add('dragging');
+    if (zp.size === 2) { const m = mid(); pinch = { ...m, z: vw.z }; }
+  });
+  zl.addEventListener('pointermove', (e) => {
+    const p = zp.get(e.pointerId);
+    if (!p) return;
+    const vp = $('viewport').getBoundingClientRect();
+    if (zp.size === 1) {
+      panBy(e.clientX - p.x, e.clientY - p.y);
+      p.x = e.clientX; p.y = e.clientY;
+    } else if (zp.size === 2 && pinch) {
+      p.x = e.clientX; p.y = e.clientY;
+      const m = mid();
+      panBy(m.x - pinch.x, m.y - pinch.y);
+      zoomTo(pinch.z * (m.d / (pinch.d || 1)), m.x - vp.left, m.y - vp.top);
+      pinch.x = m.x; pinch.y = m.y;
+    }
+  });
+  const up = (e) => {
+    zp.delete(e.pointerId);
+    if (zp.size < 2) pinch = null;
+    if (zp.size === 0) zl.classList.remove('dragging');
+  };
+  zl.addEventListener('pointerup', up);
+  zl.addEventListener('pointercancel', up);
+  zl.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const vp = $('viewport').getBoundingClientRect();
+    zoomTo(vw.z * Math.exp(-e.deltaY / 400), e.clientX - vp.left, e.clientY - vp.top);
+  }, { passive: false });
+}
 
 applyTouch();
 boot();
