@@ -178,7 +178,7 @@ pub fn probe(cfg: &Config) -> Probe {
         p.servers = vec!["内蔵".into()];
     }
     if std::env::var("REMO_DEMO").is_ok() {
-        p.servers = vec!["デモ画面".into()];
+        p.servers = vec!["内蔵(デモ画面)".into()];
     }
     // いまは VNC を優先(RDP 対応は次の段階)
     p.mode = if p.vnc { "vnc".into() } else if p.rdp { "rdp".into() } else { String::new() };

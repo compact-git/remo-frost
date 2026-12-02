@@ -114,6 +114,8 @@ function onConnect() {
   view('session');
   buildTabs();
   setTab(current);
+  $('session').classList.toggle('srv-cursor', serverCursor());
+  applyTouch();
   toast('接続しました');
   hideToolbarSoon();
   if (window.matchMedia('(pointer: fine)').matches) rfb.focus();
@@ -405,10 +407,13 @@ kbd.addEventListener('keydown', (e) => {
 
 /* ---------- タッチ操作(直接 / トラックパッド) ---------- */
 let touchMode = localStorage.getItem('remo.touch') || 'direct';
+// 接続先がマウスカーソルを画面に描き込んでいる(Windows の内蔵サーバー)ときは、
+// こちらのカーソルを出さない(2 つ表示されるのを防ぐ)
+const serverCursor = () => (sess.probe?.servers || []).some((x) => x.includes('内蔵'));
 function applyTouch() {
   const pad = touchMode === 'pad';
   show($('pad'), pad);
-  show($('pointer'), pad);
+  show($('pointer'), pad && !serverCursor());
   $('touchLabel').textContent = pad ? 'パッド' : '直接';
   show($('icoMouse'), pad);
   show($('icoFinger'), !pad);
