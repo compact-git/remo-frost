@@ -143,7 +143,7 @@ dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; f
 dt { color: var(--ink2); }
 dd { margin: 0; word-break: break-all; }
 
-.overlay { z-index: 9; background: rgba(0,0,0,.4); }
+.overlay { z-index: 20; background: rgba(0,0,0,.5); }
 .toast {
   position: absolute; z-index: 10; left: 50%; bottom: calc(80px + var(--safe-b)); transform: translateX(-50%);
   padding: 10px 16px; border-radius: 14px; font-size: 13px; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;

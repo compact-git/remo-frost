@@ -121,7 +121,11 @@
     </div>
   </div>
 
-  <!-- VNC パスワード -->
+  <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true"></textarea>
+  <div id="toast" class="glass toast hidden" role="status"></div>
+</section>
+
+  <!-- 画面サーバーのパスワード(接続中の画面より手前に出す) -->
   <div id="cred" class="center overlay hidden">
     <form id="credForm" class="glass card">
       <h2>画面サーバーのパスワード</h2>
@@ -132,9 +136,6 @@
     </form>
   </div>
 
-  <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true"></textarea>
-  <div id="toast" class="glass toast hidden" role="status"></div>
-</section>
 
 <script type="module" src="app.js"></script>
 </body>

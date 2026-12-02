@@ -100,9 +100,18 @@ function connect() {
   rfb.qualityLevel = 6;
   rfb.compressionLevel = 2;
   rfb.background = '#000';
+  // 一定時間つながらないときは、待たせずに理由の候補を出す
+  clearTimeout(connectTimer);
+  connectTimer = setTimeout(() => {
+    if (!$('cred').classList.contains('hidden')) return;
+    status('画面サーバーから応答がありません', '画面サーバー(x11vnc など)が止まっているか、応答できない状態の可能性があります。接続先で画面サーバーを起動し直してから、再接続してください。', { spin: false, retry: true, logout: true });
+    userClosed = true;
+    try { rfb.disconnect(); } catch { /* 無視 */ }
+  }, 20000);
   rfb.addEventListener('connect', onConnect);
   rfb.addEventListener('disconnect', onDisconnect);
   rfb.addEventListener('credentialsrequired', (e) => {
+    $('statusTitle').textContent = '画面サーバーのパスワードを入れてください';
     // Mac の画面共有はユーザー名も求める
     const needUser = (e.detail?.types || []).includes('username');
     show($('credUser'), needUser);
@@ -111,12 +120,16 @@ function connect() {
     (needUser && !$('credUser').value ? $('credUser') : $('credPass')).focus();
   });
   rfb.addEventListener('securityfailure', (e) => {
+    clearTimeout(connectTimer);
+    show($('cred'), false);
     status('画面サーバーの認証に失敗しました', e.detail.reason || '', { spin: false, retry: true, logout: true });
   });
   rfb.addEventListener('clipboard', (e) => { $('clipIn').value = e.detail.text; toast('接続先でコピーされました(コピペ欄に表示)'); });
 }
 
+let connectTimer;
 function onConnect() {
+  clearTimeout(connectTimer);
   retries = 0;
   view('session');
   buildTabs();
@@ -130,6 +143,8 @@ function onConnect() {
 }
 
 function onDisconnect(e) {
+  clearTimeout(connectTimer);
+  show($('cred'), false);
   if (userClosed) return;
   if (!e.detail.clean && retries < 3) {
     retries++;
@@ -142,6 +157,7 @@ function onDisconnect(e) {
 
 $('credForm').addEventListener('submit', (e) => {
   e.preventDefault();
+  $('statusTitle').textContent = '接続しています…';
   show($('cred'), false);
   const c = { password: $('credPass').value };
   if (!$('credUser').classList.contains('hidden')) c.username = $('credUser').value;
