@@ -168,3 +168,14 @@ dd { margin: 0; word-break: break-all; }
 .zoombar .ghostbtn { font-size: 12px; padding: 0 10px; }
 .zoombar .donebtn { font-size: 13px; padding: 0 14px; background: var(--ice); color: #04131f; font-weight: 700; border: none; }
 .zoombar .zh { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--ink2); text-align: center; }
+
+/* リモート画面の上に重ねる部品は、白い画面でも読めるよう暗めのすりガラスにする */
+#session .glass { background: rgba(8, 18, 32, .78); border-color: rgba(143, 220, 255, .28); box-shadow: 0 8px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08); }
+#session .handle { background: rgba(8, 18, 32, .7); opacity: .8; }
+/* 行数に合わせてボタンを均等に割り振る(列数は JS で決める) */
+.tools { display: grid; grid-template-columns: repeat(var(--cols, 9), auto); justify-content: center; gap: 2px; }
+.tools button.on#pinBtn { color: var(--ice); }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--ink2); }
+.seg { display: flex; gap: 4px; }
+.seg button { padding: 6px 10px; border-radius: 9px; font-size: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+.seg button.on { background: var(--ice); color: #04131f; font-weight: 700; }

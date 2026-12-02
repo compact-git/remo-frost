@@ -76,6 +76,7 @@
       <button data-act="clipboard" title="コピペ"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/></svg><span>コピペ</span></button>
       <button data-act="info" title="情報"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span>情報</span></button>
       <button data-act="disconnect" class="danger" title="切断"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/></svg><span>切断</span></button>
+      <button data-act="pin" title="メニューを出したままにする" id="pinBtn"><svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8"/></svg><span id="pinLabel">固定</span></button>
       <button data-act="hide" title="メニューを隠す"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>隠す</span></button>
     </div>
   </nav>
@@ -111,7 +112,13 @@
       <div class="row"><button class="ghost" id="clipCopy">この端末にコピー</button></div>
       <p class="hint" id="clipNote"></p>
     </div>
-    <div id="panelInfo" class="panel-body hidden"><dl id="infoList"></dl></div>
+    <div id="panelInfo" class="panel-body hidden">
+      <dl id="infoList"></dl>
+      <div class="setting">
+        <span>パッドの速さ</span>
+        <div class="seg" id="padSpeed"><button data-v="0.5">遅い</button><button data-v="1">普通</button><button data-v="1.6">速い</button></div>
+      </div>
+    </div>
   </div>
 
   <!-- VNC パスワード -->

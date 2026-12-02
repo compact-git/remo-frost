@@ -115,6 +115,7 @@ function onConnect() {
   buildTabs();
   setTab(current);
   $('session').classList.toggle('srv-cursor', serverCursor());
+  requestAnimationFrame(balanceTools);
   applyTouch();
   toast('接続しました');
   hideToolbarSoon();
@@ -235,18 +236,40 @@ setInterval(() => {
 /* ---------- ツールバー ---------- */
 const bar = $('toolbar');
 let hideTimer;
-function showToolbar() { bar.classList.remove('off'); hideToolbarSoon(); }
+function showToolbar() { bar.classList.remove('off'); balanceTools(); hideToolbarSoon(); }
 // スマホでは触れたあと「上に乗ったまま」と判定され続けるので、マウスのときだけ見る
 let mouseOnBar = false;
 bar.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') mouseOnBar = true; });
 bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { mouseOnBar = false; hideToolbarSoon(); } });
+let pinned = localStorage.getItem('remo.pin') === '1';
 function hideToolbarSoon() {
   clearTimeout(hideTimer);
+  if (pinned) return;
   hideTimer = setTimeout(() => {
-    if (!mouseOnBar && $('panel').classList.contains('hidden')) bar.classList.add('off');
+    if (!pinned && !mouseOnBar && $('panel').classList.contains('hidden')) bar.classList.add('off');
   }, 3500);
 }
-function hideToolbar() { clearTimeout(hideTimer); mouseOnBar = false; bar.classList.add('off'); }
+function hideToolbar() { clearTimeout(hideTimer); mouseOnBar = false; setPin(false); bar.classList.add('off'); }
+function setPin(on) {
+  pinned = on;
+  try { localStorage.setItem('remo.pin', on ? '1' : '0'); } catch { /* 無視 */ }
+  $('pinBtn').classList.toggle('on', on);
+  $('pinLabel').textContent = on ? '固定中' : '固定';
+  if (on) { clearTimeout(hideTimer); bar.classList.remove('off'); } else hideToolbarSoon();
+}
+setPin(pinned);
+
+// 折り返すとき、行数に合わせてボタンを均等に割り振る
+function balanceTools() {
+  const tools = bar.querySelector('.tools');
+  const btns = [...tools.children].filter((b) => !b.classList.contains('hidden'));
+  const n = btns.length;
+  const bw = Math.max(...btns.map((b) => b.scrollWidth), 48) + 2;
+  const avail = window.innerWidth - 32;
+  const rows = Math.max(1, Math.ceil((n * bw) / avail));
+  tools.style.setProperty('--cols', String(Math.ceil(n / rows)));
+}
+window.addEventListener('resize', balanceTools);
 $('handle').onclick = () => (bar.classList.contains('off') ? showToolbar() : bar.classList.add('off'));
 // 画面の上端にマウスを寄せるとツールバーを出す(noVNC がイベントを止めるため capture で受ける)
 document.addEventListener('mousemove', (e) => { if (e.clientY < 12 && !$('session').classList.contains('hidden')) showToolbar(); }, true);
@@ -255,7 +278,7 @@ bar.addEventListener('pointerdown', hideToolbarSoon);
 bar.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, clipboard, info: openInfo, disconnect, hide: hideToolbar })[b.dataset.act]();
+  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, clipboard, info: openInfo, disconnect, hide: hideToolbar, pin: () => setPin(!pinned) })[b.dataset.act]();
 });
 
 async function fullscreen() {
@@ -426,6 +449,14 @@ function toggleTouch() {
   toast(touchMode === 'pad' ? 'トラックパッド操作:指でカーソルを動かし、タップでクリック' : '直接操作:触れた場所をクリック');
 }
 const cur = { x: 100, y: 100 };
+let padSpeed = Number(localStorage.getItem('remo.padSpeed') || '1');
+function applyPadSpeed() {
+  document.querySelectorAll('#padSpeed button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === padSpeed));
+}
+document.querySelectorAll('#padSpeed button').forEach((b) => {
+  b.onclick = () => { padSpeed = Number(b.dataset.v); try { localStorage.setItem('remo.padSpeed', String(padSpeed)); } catch { /* 無視 */ } applyPadSpeed(); };
+});
+applyPadSpeed();
 const scale = () => rfb?._display?.scale || 1;
 function canvasRect() { return $('stage').querySelector('canvas')?.getBoundingClientRect(); }
 function placePointer() {
@@ -465,7 +496,10 @@ $('pad').addEventListener('pointermove', (e) => {
   p.x = e.clientX; p.y = e.clientY;
   gesture.moved += Math.abs(dx) + Math.abs(dy);
   if (pts.size === 1) {
-    const k = 1.6 / scale();
+    // ゆっくり動かすと細かく、速く動かすと大きく動く(加速つき)
+    const v = Math.hypot(dx, dy);
+    const accel = 0.45 + Math.min(v, 24) / 24 * 0.75;
+    const k = padSpeed * accel / scale();
     cur.x += dx * k; cur.y += dy * k;
     mouse(dragging ? 1 : 0);
   } else if (pts.size === 2) {
