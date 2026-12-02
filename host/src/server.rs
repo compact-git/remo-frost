@@ -297,7 +297,8 @@ fn asset(path: &str) -> Option<Response> {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let mut r = Response::new(Body::from(f.data.into_owned()));
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap());
-    let cache = if path.ends_with(".html") || path.ends_with(".webmanifest") { "no-cache" } else { "public, max-age=3600" };
+    // 版を上げたときに古いものが残らないよう、画面の部品は毎回確かめさせる(画像だけ 1 時間)
+    let cache = if path.ends_with(".png") || path.ends_with(".svg") { "public, max-age=3600" } else { "no-cache" };
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     r.headers_mut().insert("x-frame-options", HeaderValue::from_static("DENY"));
     r.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));

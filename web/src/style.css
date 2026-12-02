@@ -93,11 +93,12 @@ button { cursor: pointer; border: none; background: none; -webkit-tap-highlight-
 
 .toolbar {
   position: absolute; z-index: 7; top: calc(8px + var(--safe-t)); left: 50%; transform: translateX(-50%);
-  max-width: calc(100vw - 16px); border-radius: var(--r); padding: 6px; display: flex; flex-direction: column; gap: 6px;
+  width: max-content; max-width: calc(100vw - 16px); border-radius: var(--r); padding: 6px; display: flex; flex-direction: column; gap: 6px;
   transition: opacity .2s, transform .2s;
 }
 .toolbar.off { opacity: 0; transform: translate(-50%, -16px); pointer-events: none; }
-.tools { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+/* 画面に収まらないときは折り返して複数行にする */
+.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
 .tools button {
   flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px;
   min-width: 56px; padding: 6px 8px; border-radius: 12px; font-size: 11px; color: var(--ink);
@@ -106,7 +107,7 @@ button { cursor: pointer; border: none; background: none; -webkit-tap-highlight-
 .tools button.on { color: var(--ice); }
 .tools svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tools .danger { color: var(--danger); }
-.tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .tabs:empty { display: none; }
 .tabs button {
   flex: 0 0 auto; padding: 6px 12px; border-radius: 10px; font-size: 12px; color: var(--ink2);
