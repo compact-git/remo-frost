@@ -28,8 +28,10 @@ pub fn lan_ips() -> Vec<IpAddr> {
             }
             match ip {
                 IpAddr::V4(a) if !a.is_link_local() => {
-                    // Docker などの仮想ブリッジは除く
-                    if i.name.starts_with("docker") || i.name.starts_with("br-") || i.name.starts_with("veth") {
+                    // Docker・Hyper-V・VirtualBox・VPN などの仮想アダプターは除く
+                    let n = i.name.to_ascii_lowercase();
+                    const SKIP: [&str; 12] = ["docker", "br-", "veth", "virbr", "vethernet", "virtualbox", "vmware", "hyper-v", "wsl", "bluetooth", "tailscale", "zerotier"];
+                    if SKIP.iter().any(|k| n.starts_with(k) || n.contains(k)) {
                         continue;
                     }
                     v.insert(ip);
@@ -38,7 +40,16 @@ pub fn lan_ips() -> Vec<IpAddr> {
             }
         }
     }
-    v.into_iter().collect()
+    // 家庭の LAN でよく使うアドレスを先にする(192.168 → 10 → 172.16〜31 → その他)
+    let mut out: Vec<IpAddr> = v.into_iter().collect();
+    out.sort_by_key(|ip| match ip {
+        IpAddr::V4(a) => {
+            let o = a.octets();
+            if o[0] == 192 && o[1] == 168 { 0 } else if o[0] == 10 { 1 } else if o[0] == 172 && (16..32).contains(&o[1]) { 2 } else { 3 }
+        }
+        _ => 4,
+    });
+    out
 }
 
 /// 接続用アドレスの一覧(別名・PC名・IP)

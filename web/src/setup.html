@@ -52,6 +52,7 @@
     <h2><span class="num">+</span>ほかの端末でも使うとき</h2>
     <p class="sub">スマホのカメラでこの QR コードを読み取ると、このページが開きます。</p>
     <img id="qr" class="qr" alt="このページの QR コード">
+    <div id="qrUrl" class="addr" style="text-align:center"></div>
   </section>
   <p class="copy">© compact</p>
 </div>
@@ -105,7 +106,13 @@ pick(guess());
   const best = (isAndroid ? addrs.find(a => a.kind === 'ip') : null) || addrs[0];
   if (best) document.getElementById('open').href = best.url;
   document.getElementById('addrs').innerHTML = addrs.map(a => `${a.label}: ${a.url}`).join('<br>');
-  document.getElementById('qr').src = 'qr.svg?text=' + encodeURIComponent(location.origin);
+  // この PC 自身(localhost)で開いたときは、スマホから届く LAN のアドレスを QR にする
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const qrTarget = local ? info.setup : location.origin;
+  if (qrTarget) {
+    document.getElementById('qr').src = 'qr.svg?text=' + encodeURIComponent(qrTarget);
+    document.getElementById('qrUrl').textContent = qrTarget;
+  }
   // 証明書が入っているか確認(HTTPS で届けば OK)
   const ip = addrs.find(a => a.kind === 'ip');
   const target = ip ? ip.url : null;
