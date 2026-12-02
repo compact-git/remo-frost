@@ -85,5 +85,7 @@ jobs:
           | Mac | ターミナルで上と同じ 1 行を実行 |
 
           操作する側(スマホ・PC)はブラウザだけで使えます。
+
+          ※ Mac 版は試験中です(画面と操作のみ。音声・日本語のコピペは今後対応)。
           NOTES
           gh release create "$TAG" dist/* --title "Remo Host $TAG" --notes-file notes.md
