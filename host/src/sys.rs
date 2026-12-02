@@ -23,7 +23,7 @@ pub fn lan_ips() -> Vec<IpAddr> {
     if let Ok(ifs) = if_addrs::get_if_addrs() {
         for i in ifs {
             let ip = i.ip();
-            if ip.is_loopback() {
+            if ip.is_loopback() || !matches!(i.oper_status, if_addrs::IfOperStatus::Up) {
                 continue;
             }
             match ip {

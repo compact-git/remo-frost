@@ -402,6 +402,21 @@ fn shortcut_path() -> std::path::PathBuf {
 #[cfg(windows)]
 fn windows_double_click() -> Result<()> {
     if installed() {
+        // インストール済みのものと違う exe を開いたときは、置き換えるか確かめる
+        let me = std::env::current_exe()?;
+        let inst = install_dir().join("remo-host.exe");
+        let same = std::fs::canonicalize(&me).ok() == std::fs::canonicalize(&inst).ok();
+        if !same && std::fs::read(&me).ok() != std::fs::read(&inst).ok() {
+            if win::message_box(
+                &format!("この PC には別の版の Remo Host が入っています。\n\nこの版(v{})に置き換えますか?\n設定と証明書はそのまま引き継ぎます。", env!("CARGO_PKG_VERSION")),
+                true,
+            ) {
+                if !win::run_as_admin("install") {
+                    bail!("管理者として実行できませんでした");
+                }
+                return Ok(());
+            }
+        }
         let _ = hidden("schtasks", &["/Run", "/TN", TASK]);
         std::thread::sleep(std::time::Duration::from_millis(1500));
         let cfg = config::load(&config::home_dir())?;
