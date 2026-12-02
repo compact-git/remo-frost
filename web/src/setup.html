@@ -8,7 +8,9 @@
 <title>Remo Frost - はじめての準備</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  html, body { height: auto; min-height: 100%; overflow: auto; }
+  /* このページはふつうの縦長ページとしてスクロールさせる(アプリ画面用の固定設定を打ち消す) */
+  html { height: auto; overflow-y: auto; overscroll-behavior: auto; }
+  body { height: auto; min-height: 100%; overflow: visible; overscroll-behavior: auto; }
   .wrap { position: relative; z-index: 1; max-width: 560px; margin: 0 auto; padding: 28px 16px 60px; display: flex; flex-direction: column; gap: 16px; }
   .step { border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
   .step h2 { text-align: left; font-size: 16px; display: flex; gap: 10px; align-items: center; }
