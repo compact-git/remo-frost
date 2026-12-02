@@ -317,13 +317,23 @@ fn clear_name() -> Result<()> {
     Ok(())
 }
 
+/// 動いている実行ファイルも置き換えられるよう、別名で書いてから入れ替える
+#[cfg(unix)]
+fn replace_binary(src: &std::path::Path, dest: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = dest.with_extension("new");
+    std::fs::copy(src, &tmp)?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::rename(&tmp, dest)
+}
+
 #[cfg(target_os = "linux")]
 fn install() -> Result<()> {
     use std::process::Command;
     let exe = std::env::current_exe()?;
     let dest = std::path::Path::new("/usr/local/bin/remo-host");
     if exe != dest {
-        std::fs::copy(&exe, dest).context("/usr/local/bin に置けません(sudo で実行してください)")?;
+        replace_binary(&exe, dest).context("/usr/local/bin に置けません(sudo で実行してください)")?;
     }
     let pam = if std::path::Path::new("/etc/pam.d/common-auth").exists() {
         "auth include common-auth\naccount include common-account\n"
@@ -341,7 +351,9 @@ fn install() -> Result<()> {
         config::save(&home, &config::Config::default())?;
     }
     Command::new("systemctl").arg("daemon-reload").status()?;
-    let ok = Command::new("systemctl").args(["enable", "--now", "remo-host"]).status()?.success();
+    // 動いている古い版があれば、新しい版で起動し直す
+    let ok = Command::new("systemctl").args(["enable", "remo-host"]).status()?.success()
+        && Command::new("systemctl").args(["restart", "remo-host"]).status()?.success();
     if !ok {
         bail!("サービスを起動できませんでした(journalctl -u remo-host で確認してください)");
     }
@@ -357,7 +369,7 @@ fn install() -> Result<()> {
     let dest = std::path::Path::new("/usr/local/bin/remo-host");
     std::fs::create_dir_all("/usr/local/bin")?;
     if exe != dest {
-        std::fs::copy(&exe, dest).context("/usr/local/bin に置けません(sudo で実行してください)")?;
+        replace_binary(&exe, dest).context("/usr/local/bin に置けません(sudo で実行してください)")?;
     }
     let plist = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
