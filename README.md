@@ -23,7 +23,7 @@
 
 ## 配布物
 
-「Releases」に次のファイルを置いています(`v` から始まるタグを付けると自動で作られます)。Web アプリは Remo Host に埋め込まれています。
+「Releases」に次のファイルを置いています(`release` ブランチにプッシュすると、その版が自動で公開されます)。Web アプリは Remo Host に埋め込まれています。
 
 - `remo-host-v<版>-windows-x64.zip` … Windows 10 / 11 用(中の exe をダブルクリック)
 - `remo-host-v<版>-macos-universal` … Mac 用(1 行コマンドで入れます)
