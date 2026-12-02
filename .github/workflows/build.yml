@@ -1,12 +1,12 @@
-# Remo Host を Linux(x86_64 / arm64)向けにビルドする
+# Remo Host を Linux(x86_64 / arm64)と Windows(x64)向けにビルドする
 name: build
 on: [push, workflow_dispatch]
 jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: cd web && npm ci && node build.mjs
       - uses: dtolnay/rust-toolchain@stable
@@ -18,5 +18,21 @@ jobs:
           mkdir out
           cp host/target/x86_64-unknown-linux-gnu/release/remo-host out/remo-host-v$V-linux-x86_64
           cp host/target/aarch64-unknown-linux-gnu/release/remo-host out/remo-host-v$V-linux-arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: remo-host-linux, path: out/* }
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: cd web && npm ci && node build.mjs
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd host && cargo build --release
+      - shell: bash
+        run: |
+          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
+          mkdir out
+          cp host/target/release/remo-host.exe out/remo-host-v$V-windows-x64.exe
+      - uses: actions/upload-artifact@v5
+        with: { name: remo-host-windows, path: out/* }

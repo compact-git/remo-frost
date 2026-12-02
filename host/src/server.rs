@@ -119,12 +119,13 @@ async fn login(State(app): S, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: Hea
         return err(StatusCode::TOO_MANY_REQUESTS, &format!("失敗が続いたため、{s} 秒後にもう一度お試しください"));
     }
     let user = r.user.trim().to_string();
-    if !app.cfg.allowed_users.is_empty() && !app.cfg.allowed_users.iter().any(|u| u == &user) {
+    let local = !app.cfg.local_password.is_empty() && user.eq_ignore_ascii_case(&app.cfg.local_user);
+    if !local && !app.cfg.allowed_users.is_empty() && !app.cfg.allowed_users.iter().any(|u| u.eq_ignore_ascii_case(&user)) {
         app.sessions.record(ip, false);
         return err(StatusCode::UNAUTHORIZED, "ユーザー名かパスワードが違います");
     }
-    let (u2, p2) = (user.clone(), r.pass.clone());
-    let res = tokio::task::spawn_blocking(move || auth::verify(&u2, &p2)).await.unwrap_or(Err("照合に失敗しました".into()));
+    let (u2, p2, c2) = (user.clone(), r.pass.clone(), app.cfg.clone());
+    let res = tokio::task::spawn_blocking(move || auth::verify(&c2, &u2, &p2)).await.unwrap_or(Err("照合に失敗しました".into()));
     match res {
         Ok(true) => {
             app.sessions.record(ip, true);

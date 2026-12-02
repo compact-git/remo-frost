@@ -1,9 +1,13 @@
 //! Remo Host — Remo Frost Web の接続先に入れる補助プログラム
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod auth;
 mod certs;
 mod config;
+mod rfb;
 mod server;
 mod sys;
+#[cfg(windows)]
+mod win;
 
 use anyhow::{bail, Context, Result};
 use std::net::SocketAddr;
@@ -15,6 +19,8 @@ const HELP: &str = "Remo Host — Remo Frost Web の接続先に入れる補助�
   remo-host status            接続用アドレス(別名・PC名・IP)と QR コードを表示
   remo-host set-name <名前>   分かりやすい別名を付ける(例: remo → https://remo.local:8443)
   remo-host clear-name        別名を消す(PC名と IP はそのまま使えます)
+  remo-host set-password      Remo Host 独自のパスワードを設定(ログイン名は remo)
+  remo-host clear-password    独自のパスワードを消す
   remo-host install           常駐サービスとして登録して起動(管理者権限が必要)
   remo-host uninstall         常駐サービスを止めて登録を外す
   remo-host run               手動で起動(通常は install で常駐させます)
@@ -25,12 +31,27 @@ const HELP: &str = "Remo Host — Remo Frost Web の接続先に入れる補助�
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    {
+        if args.is_empty() {
+            // ダブルクリックで起動されたとき
+            if let Err(e) = windows_double_click() {
+                win::message_box(&format!("エラー: {e:#}"), false);
+            }
+            return;
+        }
+        if args[0] != "run" {
+            win::attach_console();
+        }
+    }
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     let r = match cmd {
         "run" => run(),
         "status" => status(),
         "set-name" => set_name(args.get(1).map(String::as_str)),
         "clear-name" => clear_name(),
+        "set-password" => set_password(),
+        "clear-password" => clear_password(),
         "install" => install(),
         "uninstall" => uninstall(),
         "version" | "--version" | "-V" => {
@@ -49,11 +70,18 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    tracing_subscriber::fmt().with_target(false).init();
-    let _ = rustls::crypto::ring::default_provider().install_default();
     let home = config::home_dir();
     std::fs::create_dir_all(&home).with_context(|| format!("{} を作れません(管理者権限が必要です)", home.display()))?;
+    if cfg!(windows) {
+        // Windows は画面のない常駐なので、ログはファイルへ
+        let f = std::fs::OpenOptions::new().create(true).append(true).open(home.join("remo-host.log"))?;
+        tracing_subscriber::fmt().with_target(false).with_ansi(false).with_writer(Mutex::new(f)).init();
+    } else {
+        tracing_subscriber::fmt().with_target(false).init();
+    }
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let cfg = config::load(&home)?;
+    start_builtin_screen(&cfg)?;
     let ca = certs::Ca::load_or_create(&home)?;
     let resolver = certs::Resolver::new(&ca, &cfg.alias)?;
     let app = Arc::new(server::App { cfg: cfg.clone(), sessions: auth::Sessions::new(), ca, resolver: resolver.clone() });
@@ -121,6 +149,54 @@ fn run() -> Result<()> {
     })
 }
 
+/// 内蔵の画面サーバー(Windows、またはデモ)
+fn start_builtin_screen(cfg: &config::Config) -> Result<()> {
+    let port: u16 = cfg.vnc.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(15900);
+    if std::env::var("REMO_DEMO").is_ok() {
+        return rfb::spawn(port, rfb::demo::factory());
+    }
+    #[cfg(windows)]
+    {
+        win::init_dpi();
+        return rfb::spawn(port, win::factory());
+    }
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+fn ask_password() -> Result<String> {
+    let a = rpassword::prompt_password("新しいパスワード: ")?;
+    if a.chars().count() < 8 {
+        bail!("パスワードは 8 文字以上にしてください");
+    }
+    let b = rpassword::prompt_password("もう一度: ")?;
+    if a != b {
+        bail!("2 回の入力が一致しません");
+    }
+    Ok(a)
+}
+
+fn set_password() -> Result<()> {
+    let home = config::home_dir();
+    let mut cfg = config::load(&home)?;
+    let p = ask_password()?;
+    cfg.local_password = config::hash_password(&p);
+    config::save(&home, &cfg)?;
+    println!("独自のパスワードを設定しました。ログイン名「{}」とこのパスワードでも入れます。", cfg.local_user);
+    restart_service();
+    Ok(())
+}
+
+fn clear_password() -> Result<()> {
+    let home = config::home_dir();
+    let mut cfg = config::load(&home)?;
+    cfg.local_password.clear();
+    config::save(&home, &cfg)?;
+    println!("独自のパスワードを消しました。");
+    restart_service();
+    Ok(())
+}
+
 /// ターミナル用の QR コード
 fn terminal_qr(text: &str) -> String {
     match qrcode::QrCode::new(text.as_bytes()) {
@@ -166,6 +242,16 @@ fn status() -> Result<()> {
 }
 
 fn restart_service() {
+    #[cfg(windows)]
+    {
+        let _ = hidden("schtasks", &["/End", "/TN", TASK]);
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let ok = hidden("schtasks", &["/Run", "/TN", TASK]);
+        if ok {
+            println!("Remo Host を再起動しました。");
+            return;
+        }
+    }
     #[cfg(target_os = "linux")]
     {
         let ok = std::process::Command::new("systemctl").args(["try-restart", "remo-host"]).status().map(|s| s.success()).unwrap_or(false);
@@ -286,7 +372,115 @@ fn install() -> Result<()> {
     status()
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+const TASK: &str = "Remo Host";
+
+/// 画面を出さずにコマンドを実行する
+#[cfg(windows)]
+fn hidden(cmd: &str, args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new(cmd).args(args).creation_flags(0x0800_0000).status().map(|s| s.success()).unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn install_dir() -> std::path::PathBuf {
+    let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
+    std::path::PathBuf::from(pf).join("RemoHost")
+}
+
+#[cfg(windows)]
+fn installed() -> bool {
+    install_dir().join("remo-host.exe").exists() && hidden("schtasks", &["/Query", "/TN", TASK])
+}
+
+#[cfg(windows)]
+fn shortcut_path() -> std::path::PathBuf {
+    let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
+    std::path::PathBuf::from(pd).join("Microsoft\\Windows\\Start Menu\\Programs\\Remo Host の接続先.url")
+}
+
+#[cfg(windows)]
+fn windows_double_click() -> Result<()> {
+    if installed() {
+        let _ = hidden("schtasks", &["/Run", "/TN", TASK]);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let cfg = config::load(&config::home_dir())?;
+        win::open_url(&format!("http://localhost:{}/", cfg.http_port));
+        return Ok(());
+    }
+    if win::message_box(
+        "Remo Host をこの PC にインストールしますか?\n\nインストールすると、ほかの端末のブラウザからこの PC の画面を操作できるようになります(同じ LAN 内のみ)。",
+        true,
+    ) && !win::run_as_admin("install")
+    {
+        bail!("管理者として実行できませんでした");
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn install() -> Result<()> {
+    let dir = install_dir();
+    // 管理者でなければ、管理者としてやり直す
+    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(".w"), b"")).is_err() {
+        if win::run_as_admin("install") {
+            return Ok(());
+        }
+        bail!("管理者権限が必要です");
+    }
+    let _ = std::fs::remove_file(dir.join(".w"));
+    let dest = dir.join("remo-host.exe");
+    let exe = std::env::current_exe()?;
+    let _ = hidden("schtasks", &["/End", "/TN", TASK]);
+    if exe != dest {
+        let me = std::process::id().to_string();
+        let _ = hidden("taskkill", &["/F", "/IM", "remo-host.exe", "/FI", &format!("PID ne {me}")]);
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        std::fs::copy(&exe, &dest).context("Program Files に置けません")?;
+    }
+    let d = dest.to_string_lossy().to_string();
+    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+    hidden(
+        "netsh",
+        &["advfirewall", "firewall", "add", "rule", "name=Remo Host", "dir=in", "action=allow", &format!("program={d}"), "remoteip=localsubnet", "enable=yes", "profile=any"],
+    );
+    let home = config::home_dir();
+    std::fs::create_dir_all(&home)?;
+    if !config::config_path(&home).exists() {
+        config::save(&home, &config::Config::default())?;
+    }
+    let tr = format!("\"{d}\" run");
+    if !hidden("schtasks", &["/Create", "/TN", TASK, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"]) {
+        bail!("自動起動の登録に失敗しました");
+    }
+    let cfg = config::load(&home)?;
+    let _ = std::fs::write(shortcut_path(), format!("[InternetShortcut]\r\nURL=http://localhost:{}/\r\n", cfg.http_port));
+    hidden("schtasks", &["/Run", "/TN", TASK]);
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    win::open_url(&format!("http://localhost:{}/", cfg.http_port));
+    win::message_box(
+        "Remo Host をインストールしました。\n\nブラウザに接続用のアドレスと QR コードが表示されます。\nあとで見るときは、スタートメニューの「Remo Host の接続先」を開いてください。",
+        false,
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+fn uninstall() -> Result<()> {
+    let _ = hidden("schtasks", &["/End", "/TN", TASK]);
+    let ok = hidden("schtasks", &["/Delete", "/TN", TASK, "/F"]);
+    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+    let _ = std::fs::remove_file(shortcut_path());
+    let me = std::process::id().to_string();
+    let _ = hidden("taskkill", &["/F", "/IM", "remo-host.exe", "/FI", &format!("PID ne {me}")]);
+    if !ok {
+        bail!("登録を外せませんでした(管理者として実行してください)");
+    }
+    println!("自動起動の登録を外しました。設定と証明書は {} に残っています。", config::home_dir().display());
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn install() -> Result<()> {
     bail!("この OS ではインストーラーを使ってください")
 }
@@ -311,7 +505,7 @@ fn uninstall() -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn uninstall() -> Result<()> {
     bail!("この OS ではアンインストーラーを使ってください")
 }

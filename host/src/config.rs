@@ -24,6 +24,10 @@ pub struct Config {
     pub transfer_dir: String,
     /// ファイル転送の1ファイルあたりの上限(MB)
     pub transfer_limit_mb: u64,
+    /// Remo Host 独自のログイン名(OS のアカウントで照合できない環境用)
+    pub local_user: String,
+    /// Remo Host 独自のパスワード(ハッシュ。remo-host set-password で設定)
+    pub local_password: String,
 }
 
 impl Default for Config {
@@ -32,12 +36,14 @@ impl Default for Config {
             alias: String::new(),
             https_port: 8443,
             http_port: 8480,
-            vnc: "127.0.0.1:5900".into(),
+            vnc: if cfg!(windows) { "127.0.0.1:15900".into() } else { "127.0.0.1:5900".into() },
             rdp: "127.0.0.1:3389".into(),
             display: ":0".into(),
             allowed_users: vec![],
             transfer_dir: String::new(),
             transfer_limit_mb: 2048,
+            local_user: "remo".into(),
+            local_password: String::new(),
         }
     }
 }
@@ -91,4 +97,45 @@ pub fn valid_alias(s: &str) -> bool {
         && !s.starts_with('-')
         && !s.ends_with('-')
         && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// 独自パスワードのハッシュ(PBKDF2-SHA256)
+pub fn hash_password(pass: &str) -> String {
+    let mut salt = [0u8; 16];
+    getrandom::fill(&mut salt).expect("乱数を取得できません");
+    let iter = 200_000u32;
+    let mut out = [0u8; 32];
+    ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, std::num::NonZeroU32::new(iter).unwrap(), &salt, pass.as_bytes(), &mut out);
+    format!("pbkdf2${iter}${}${}", hex(&salt), hex(&out))
+}
+
+pub fn check_password(stored: &str, pass: &str) -> bool {
+    let p: Vec<&str> = stored.split('$').collect();
+    if p.len() != 4 || p[0] != "pbkdf2" {
+        return false;
+    }
+    let (Ok(iter), Some(salt), Some(hash)) = (p[1].parse::<u32>(), unhex(p[2]), unhex(p[3])) else { return false };
+    let Some(iter) = std::num::NonZeroU32::new(iter) else { return false };
+    ring::pbkdf2::verify(ring::pbkdf2::PBKDF2_HMAC_SHA256, iter, &salt, pass.as_bytes(), &hash).is_ok()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn password() {
+        let h = super::hash_password("あいう-123");
+        assert!(super::check_password(&h, "あいう-123"));
+        assert!(!super::check_password(&h, "x"));
+    }
 }

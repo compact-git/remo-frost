@@ -3,32 +3,50 @@
 ブラウザで接続先 PC の実機画面を操作するリモートデスクトップです。
 接続先(見られる側)に **Remo Host** を入れると、閲覧側はブラウザだけで使えます。
 
-## いまできること(v0.1.0)
+## いまできること(v0.2.0)
 
 | 項目 | 状態 |
 |---|---|
-| 接続先 | Linux(X11)+ x11vnc(実機画面 :0) |
-| ログイン | 接続先 PC のログインアカウント(PAM で照合) |
+| 接続先 | Windows 10 / 11(Home / Pro。画面サーバーは Remo Host に内蔵)、Linux(X11)+ x11vnc(実機画面 :0) |
+| ログイン | 接続先 PC のログインアカウント(Windows はローカルアカウント / Microsoft アカウント、Linux は PAM)。Remo Host 独自のパスワードも設定可 |
 | 画面・マウス・キーボード | ○ |
 | 複数モニター | ○ アプリ内タブ(メイン画面 / サブ画面 / すべて) |
 | 全画面 | ○(iPhone はホーム画面に追加して全画面) |
 | スマホ操作 | ○ 直接タップ / トラックパッド、特殊キー(Ctrl・Alt・Win・Esc・F1〜F12・Ctrl+Alt+Del など)、キーボード |
-| コピペ | △ 英数字のみ(日本語は次の版) |
+| コピペ | Windows は日本語も可、Linux(x11vnc)は英数字のみ |
 | 名前で接続 | ○ PC名.local / 別名.local / IP |
 | 接続用アドレスと QR コードの表示 | ○ `remo-host status` |
 | 証明書(自前の認証局) | ○ 自動作成、IP が変わったら自動で発行し直し |
-| 音声・日本語コピペ・ファイル転送 | 今後対応 |
+| 音声・ファイル転送、Linux での日本語コピペ | 今後対応 |
 | RDP(FreeRDP shadow / xrdp) | 今後対応 |
-| Windows / Mac 版 Remo Host | 今後対応 |
+| Mac 版 Remo Host | 今後対応 |
 
 ## 配布物
 
-GitHub Actions(`.github/workflows/build.yml`)で、Linux 用の実行ファイルを作ります。
+GitHub Actions(`.github/workflows/build.yml`)で、次の実行ファイルを作ります。Web アプリは Remo Host に埋め込まれています。
 
-- `remo-host-v<版>-linux-x86_64` … x86_64 用
-- `remo-host-v<版>-linux-arm64` … arm64(Raspberry Pi など)用
+- `remo-host-v<版>-windows-x64.exe` … Windows 10 / 11 用
+- `remo-host-v<版>-linux-x86_64` … Linux x86_64 用
+- `remo-host-v<版>-linux-arm64` … Linux arm64(Raspberry Pi など)用
 
-どちらも glibc 2.28 以降(Debian 10 / Ubuntu 20.04 / Raspberry Pi OS buster 以降)で動きます。Web アプリは Remo Host に埋め込まれています。
+Linux 版は glibc 2.28 以降(Debian 10 / Ubuntu 20.04 / Raspberry Pi OS buster 以降)で動きます。
+
+## 接続先(Windows)での導入
+
+1. `remo-host-v<版>-windows-x64.exe` をダブルクリックし、「インストールしますか?」で「はい」を選びます
+   - 「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」を選びます
+2. 管理者の確認で「はい」を選ぶと、Program Files に置かれ、ログオン時に自動で起動するよう登録されます
+3. ブラウザに接続用のアドレス(別名・PC名・IP)と QR コードが表示されます。あとで見るときはスタートメニューの「Remo Host の接続先」を開きます
+
+PIN や顔認証だけで使っていてパスワードがない場合は、管理者のコマンドプロンプトで次を実行し、ログイン名「remo」と設定したパスワードで入ります。
+
+```
+"C:\Program Files\RemoHost\remo-host.exe" set-password
+```
+
+Windows 版の注意:
+- 接続先でだれかがログオンしている間に使えます(ログオン画面・ロック画面・管理者確認の画面は映りません)
+- ヘッドレスで使う場合は、ダミー HDMI プラグを挿してください
 
 ## 接続先(Linux)での導入
 
@@ -72,16 +90,17 @@ GitHub Actions(`.github/workflows/build.yml`)で、Linux 用の実行ファイ�
 |---|---|
 | `remo-host status` | 接続用アドレス(別名・PC名・IP)、いまの IP、画面サーバーの状態、QR コードを表示 |
 | `remo-host set-name <名前>` | 別名を付ける(同じ名前の機器が LAN 内にあれば知らせます) |
+| `remo-host set-password` / `clear-password` | Remo Host 独自のパスワードを設定 / 削除(ログイン名は remo) |
 | `remo-host clear-name` | 別名を消す |
 | `remo-host install` / `uninstall` | 常駐サービスの登録 / 解除 |
 
-設定ファイル: `/var/lib/remo-host/config.toml`(ポート、橋渡し先、ログインを許可するアカウントなど)
+設定ファイル: Linux は `/var/lib/remo-host/config.toml`、Windows は `C:\ProgramData\RemoHost\config.toml`(ポート、橋渡し先、ログインを許可するアカウントなど)
 
 | 項目 | 初期値 |
 |---|---|
 | Web アプリ(HTTPS) | 8443 |
 | 証明書の導入ページ(HTTP) | 8480 |
-| 橋渡し先 VNC | 127.0.0.1:5900 |
+| 橋渡し先 VNC | Linux は 127.0.0.1:5900、Windows は内蔵サーバー 127.0.0.1:15900 |
 
 ## ビルド方法
 

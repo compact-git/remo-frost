@@ -246,8 +246,12 @@ function openPanel(kind, title) {
 }
 $('panelClose').onclick = () => { show($('panel'), false); hideToolbarSoon(); };
 
+// 接続先が拡張クリップボード(UTF-8)に対応していれば日本語も通る
+const clipUtf8 = () => !!rfb?._clipboardServerCapabilitiesFormats?.[1];
 function clipboard() {
-  $('clipNote').textContent = 'いまは英数字のみ対応です(日本語のコピペは次の版で対応します)';
+  $('clipNote').textContent = clipUtf8()
+    ? '日本語もそのまま送れます'
+    : 'この接続先は英数字のみ対応です(日本語のコピペは今後対応します)';
   openPanel('clip', 'コピペ');
 }
 $('clipSend').onclick = () => {
@@ -270,8 +274,8 @@ function openInfo() {
     ['画面サーバー', (p.servers || []).join(', ') || '—'],
     ['画面サイズ', rfb ? `${rfb._fbWidth} × ${rfb._fbHeight}` : '—'],
     ['モニター数', String((sess.monitors || []).length || 1)],
-    ['使える機能', '画面・マウス・キーボード・コピペ(英数字)'],
-    ['次の版で対応', '音声・日本語コピペ・ファイル転送・RDP'],
+    ['使える機能', `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
+    ['今後対応', '音声・ファイル転送・RDP'],
   ];
   $('infoList').innerHTML = '';
   for (const [k, v] of rows) {

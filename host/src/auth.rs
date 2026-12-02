@@ -65,14 +65,25 @@ impl Sessions {
     }
 }
 
-/// OS のログインアカウントでパスワードを照合する
-pub fn verify(user: &str, pass: &str) -> Result<bool, String> {
-    if user.is_empty() || pass.is_empty() || user.len() > 256 || user.contains(['/', '\0', ' ']) {
+/// OS のログインアカウントでパスワードを照合する。
+/// Remo Host 独自のパスワードが設定されていれば、そのログイン名でも入れる
+pub fn verify(cfg: &crate::config::Config, user: &str, pass: &str) -> Result<bool, String> {
+    if user.is_empty() || pass.is_empty() || user.len() > 256 || user.contains(['/', '\0']) {
         return Ok(false);
+    }
+    if !cfg.local_password.is_empty() && user.eq_ignore_ascii_case(&cfg.local_user) {
+        return Ok(crate::config::check_password(&cfg.local_password, pass));
     }
     #[cfg(unix)]
     {
+        if user.contains(' ') {
+            return Ok(false);
+        }
         return pam::authenticate(user, pass);
+    }
+    #[cfg(windows)]
+    {
+        return crate::win::logon(user, pass);
     }
     #[allow(unreachable_code)]
     Err("この OS のログイン照合はまだ実装されていません".into())

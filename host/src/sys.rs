@@ -162,7 +162,14 @@ pub fn probe(cfg: &Config) -> Probe {
             p.servers = names.into_iter().collect();
         }
     }
-    // Phase 1 は VNC を優先(RDP 対応は次の段階)
+    #[cfg(windows)]
+    {
+        p.servers = vec!["内蔵".into()];
+    }
+    if std::env::var("REMO_DEMO").is_ok() {
+        p.servers = vec!["デモ画面".into()];
+    }
+    // いまは VNC を優先(RDP 対応は次の段階)
     p.mode = if p.vnc { "vnc".into() } else if p.rdp { "rdp".into() } else { String::new() };
     p
 }
@@ -202,6 +209,17 @@ fn find_xauthority(display: &str) -> Option<String> {
 }
 
 pub fn monitors(cfg: &Config) -> Vec<Monitor> {
+    if std::env::var("REMO_DEMO").is_ok() {
+        return vec![
+            Monitor { name: "DEMO1".into(), x: 0, y: 0, w: 1000, h: 900, primary: true },
+            Monitor { name: "DEMO2".into(), x: 1000, y: 0, w: 600, h: 900, primary: false },
+        ];
+    }
+    #[cfg(windows)]
+    {
+        let _ = cfg;
+        return crate::win::monitors();
+    }
     #[cfg(target_os = "linux")]
     {
         let mut cmd = std::process::Command::new("xrandr");
@@ -222,6 +240,7 @@ pub fn monitors(cfg: &Config) -> Vec<Monitor> {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 /// 例: " 0: +*HDMI-1 1920/530x1080/300+0+0  HDMI-1"
 pub fn parse_listmonitors(s: &str) -> Vec<Monitor> {
     let mut v = vec![];
