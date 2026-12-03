@@ -3,6 +3,8 @@
 mod auth;
 mod sidech;
 mod transfer;
+#[cfg(target_os = "linux")]
+mod rdp;
 mod certs;
 mod config;
 mod rfb;
@@ -97,6 +99,7 @@ fn run() -> Result<()> {
         resolver: resolver.clone(),
         xfer: Mutex::new((cfg.transfer_dir.clone(), cfg.transfer_limit_mb)),
         home: home.clone(),
+        last_error: Mutex::new(Default::default()),
     });
 
     let rt = tokio::runtime::Runtime::new()?;

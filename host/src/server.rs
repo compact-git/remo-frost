@@ -31,6 +31,8 @@ pub struct App {
     /// ファイル転送の保存先(空なら既定)と1ファイルの上限(MB)。画面から変えられる
     pub xfer: std::sync::Mutex<(String, u64)>,
     pub home: std::path::PathBuf,
+    /// 画面接続に失敗した理由(ユーザーごと、見る側に伝えるため)
+    pub last_error: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 type S = State<Arc<App>>;
 
@@ -72,6 +74,7 @@ pub fn https_router(app: Arc<App>) -> Router {
         .route("/api/monitors", get(monitors))
         .route("/ws/vnc", get(ws_vnc))
         .route("/ws/aux", get(ws_aux))
+        .route("/api/last-error", get(last_error))
         .route("/api/files", get(files_list))
         .route("/api/files/settings", post(files_settings))
         .route("/api/files/upload", post(files_upload))
@@ -137,7 +140,8 @@ async fn login(State(app): S, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: Hea
     match res {
         Ok(true) => {
             app.sessions.record(ip, true);
-            let t = app.sessions.create(&user);
+            // OS のアカウントで入ったときだけ、RDP 用にパスワードを覚えておく
+            let t = app.sessions.create(&user, (!local && cfg!(target_os = "linux")).then(|| r.pass.clone()));
             tracing::info!("ログイン: {user} ({ip})");
             let mut resp = Json(json!({ "ok": true, "user": user })).into_response();
             let c = format!("{COOKIE}={t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200");
@@ -183,11 +187,24 @@ async fn monitors(State(app): S, h: HeaderMap) -> Response {
     no_store(Json(json!({ "ok": true, "monitors": m })).into_response())
 }
 
-async fn ws_vnc(State(app): S, h: HeaderMap, ws: WebSocketUpgrade) -> Response {
+#[derive(Deserialize, Default)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct ScreenQ {
+    mode: Option<String>,
+    w: Option<u16>,
+    h: Option<u16>,
+}
+
+async fn ws_vnc(State(app): S, h: HeaderMap, Query(q): Query<ScreenQ>, ws: WebSocketUpgrade) -> Response {
     if !same_origin(&h) {
         return err(StatusCode::FORBIDDEN, "不正なアクセスです");
     }
     let Some(user) = current_user(&app, &h) else { return err(StatusCode::UNAUTHORIZED, "ログインしてください") };
+    app.last_error.lock().unwrap().remove(&user);
+    if q.mode.as_deref() == Some("rdp") {
+        let secret = token_from(&h).and_then(|t| app.sessions.secret(&t));
+        return ws.protocols(["binary"]).on_upgrade(move |sock| async move { rdp_session(app, user, secret, q, sock).await });
+    }
     let target = app.cfg.vnc.clone();
     ws.protocols(["binary"]).on_upgrade(move |sock| async move {
         tracing::info!("画面接続開始: {user} → {target}");
@@ -196,6 +213,55 @@ async fn ws_vnc(State(app): S, h: HeaderMap, ws: WebSocketUpgrade) -> Response {
         }
         tracing::info!("画面接続終了: {user}");
     })
+}
+
+async fn last_error(State(app): S, h: HeaderMap) -> Response {
+    let Some(user) = current_user(&app, &h) else { return err(StatusCode::UNAUTHORIZED, "ログインしてください") };
+    let e = app.last_error.lock().unwrap().remove(&user);
+    no_store(Json(json!({ "ok": true, "error": e })).into_response())
+}
+
+/// RDP サーバーに Remo Frost(Host)からログインし、内蔵の画面サーバーの形で中継する
+#[cfg(target_os = "linux")]
+async fn rdp_session(app: Arc<App>, user: String, secret: Option<String>, q: ScreenQ, mut sock: WebSocket) {
+    let fail = |app: &App, msg: String| {
+        tracing::warn!("RDP 接続エラー: {user}: {msg}");
+        app.last_error.lock().unwrap().insert(user.clone(), msg);
+    };
+    let Some(pass) = secret else {
+        fail(&app, "RDP では、接続先の OS のアカウント(ユーザー名とパスワード)でログインし直してください".into());
+        let _ = sock.send(Message::Close(None)).await;
+        return;
+    };
+    let w = q.w.unwrap_or(1600).clamp(640, 3840) & !1;
+    let hh = q.h.unwrap_or(900).clamp(480, 2160) & !1;
+    let (target, u2) = (app.cfg.rdp.clone(), user.clone());
+    let r = tokio::task::spawn_blocking(move || -> anyhow::Result<u16> {
+        let f = crate::rdp::connect(&target, &u2, &pass, w, hh)?;
+        crate::rfb::serve_once(f)
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|r| r);
+    match r {
+        Ok(port) => {
+            tracing::info!("画面接続開始(RDP): {user}");
+            if let Err(e) = bridge(sock, &format!("127.0.0.1:{port}")).await {
+                tracing::warn!("画面接続エラー: {e}");
+            }
+            tracing::info!("画面接続終了(RDP): {user}");
+        }
+        Err(e) => {
+            fail(&app, format!("{e:#}"));
+            let _ = sock.send(Message::Close(None)).await;
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn rdp_session(app: Arc<App>, user: String, _: Option<String>, _: ScreenQ, mut sock: WebSocket) {
+    app.last_error.lock().unwrap().insert(user, "この OS の Remo Frost(Host)は RDP 接続に対応していません".into());
+    let _ = sock.send(Message::Close(None)).await;
 }
 
 /// WebSocket ⇔ TCP(同じ PC 内の画面サーバー)をそのまま中継する

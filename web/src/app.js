@@ -80,20 +80,58 @@ async function start() {
   if (!sess.ok) sess = await api('/api/session');
   if (!sess.ok) { view('login'); return; }
   const p = sess.probe || {};
-  if (p.mode !== 'vnc') {
-    const why = p.rdp
-      ? 'RDP サーバーが見つかりました。RDP での接続は次の版で対応します。'
-      : '接続先で画面サーバー(x11vnc など)が動いていません。';
-    status('画面サーバーが見つかりません', why, { spin: false, retry: true, logout: true });
+  if (!p.vnc && !p.rdp) {
+    status('画面サーバーが見つかりません', '接続先で画面サーバー(x11vnc・xrdp など)が動いていません。', { spin: false, retry: true, logout: true });
     return;
   }
+  mode = pickMode();
   connect();
+}
+
+// 方式:vnc(いまの画面)/ rdp(RDP サーバー経由)。両方使えるときは前回の選択を使う
+let mode = 'vnc';
+let everConnected = false;
+function pickMode() {
+  const p = sess.probe || {};
+  let m = '';
+  try { m = localStorage.getItem('remo.mode') || ''; } catch { /* 無視 */ }
+  if (m === 'rdp' && p.rdp) return 'rdp';
+  if (m === 'vnc' && p.vnc) return 'vnc';
+  return p.vnc ? 'vnc' : 'rdp';
+}
+function setMode(m) {
+  if (m === mode) return;
+  try { localStorage.setItem('remo.mode', m); } catch { /* 無視 */ }
+  mode = m;
+  markMode();
+  show($('panel'), false);
+  userClosed = true;
+  closeAux();
+  try { rfb?.disconnect(); } catch { /* 無視 */ }
+  retries = 0;
+  setTimeout(() => { userClosed = false; status('接続しています…', m === 'rdp' ? 'RDP でログインしています' : ''); connect(); }, 300);
+}
+function markMode() {
+  const p = sess.probe || {};
+  show($('modeRow'), !!(p.vnc && p.rdp));
+  document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === mode));
+}
+document.querySelectorAll('#modeSeg button').forEach((b) => { b.onclick = () => setMode(b.dataset.v); });
+// RDP のときの画面の大きさ(この端末の画面に合わせる)
+function rdpSize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let w = Math.round(window.innerWidth * dpr), h = Math.round(window.innerHeight * dpr);
+  const k = Math.min(1, 1920 / Math.max(w, h));
+  w = Math.max(800, Math.round(w * k)); h = Math.max(600, Math.round(h * k));
+  return [w & ~1, h & ~1];
 }
 
 function connect() {
   if (rfb) { try { rfb.disconnect(); } catch { /* 既に切断 */ } }
   $('stage').innerHTML = '';
-  const url = `wss://${location.host}/ws/vnc`;
+  everConnected = false;
+  let url = `wss://${location.host}/ws/vnc`;
+  if (mode === 'rdp') { const [w, h] = rdpSize(); url += `?mode=rdp&w=${w}&h=${h}`; }
   rfb = new RFB($('stage'), url, { wsProtocols: ['binary'] });
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
@@ -134,6 +172,7 @@ function connect() {
 let connectTimer;
 function onConnect() {
   clearTimeout(connectTimer);
+  everConnected = true;
   retries = 0;
   view('session');
   buildTabs();
@@ -152,6 +191,13 @@ function onDisconnect(e) {
   closeAux();
   show($('cred'), false);
   if (userClosed) return;
+  // RDP のログイン失敗などは理由を出す(再接続はしない)
+  if (mode === 'rdp' && !everConnected) {
+    api('/api/last-error').then((r) => {
+      status('RDP で接続できませんでした', r.error || 'RDP サーバーに接続できませんでした', { spin: false, retry: true, logout: true });
+    }).catch(() => status('RDP で接続できませんでした', '', { spin: false, retry: true, logout: true }));
+    return;
+  }
   if (!e.detail.clean && retries < 3) {
     retries++;
     status('接続が切れました', `再接続しています(${retries}/3)…`);
@@ -172,7 +218,12 @@ $('credForm').addEventListener('submit', (e) => {
 });
 
 /* ---------- モニターのタブ ---------- */
-function monitors() { return (sess.monitors || []).slice().sort((a, b) => (b.primary - a.primary) || (a.x - b.x) || (a.y - b.y)); }
+// xrdp の別セッションにつないでいるか(FreeRDP shadow は実機の画面なので含めない)
+const rdpSeparate = () => mode === 'rdp' && !(sess.probe?.servers || []).includes('freerdp-shadow');
+function monitors() {
+  // xrdp の別セッションは実機のモニター配置と関係ないので、タブを出さない
+  if (rdpSeparate()) return [];
+  return (sess.monitors || []).slice().sort((a, b) => (b.primary - a.primary) || (a.x - b.x) || (a.y - b.y)); }
 
 function buildTabs() {
   const tabs = $('tabs');
@@ -352,7 +403,7 @@ $('panelClose').onclick = () => { show($('panel'), false); hideToolbarSoon(); };
 // 接続先が拡張クリップボード(UTF-8)に対応していれば日本語も通る
 const clipUtf8 = () => !!rfb?._clipboardServerCapabilitiesFormats?.[1] || !!auxCaps.clip;
 function clipboard() {
-  $('clipNote').textContent = clipUtf8()
+  $('clipNote').textContent = rdpSeparate() ? 'RDP の別セッションでは、コピペは今後対応です' : clipUtf8()
     ? '日本語もそのまま送れます'
     : 'この接続先は英数字のみ対応です(日本語のコピペは今後対応します)';
   openPanel('clip', 'コピペ');
@@ -374,14 +425,13 @@ function openInfo() {
   const rows = [
     ['接続先', info.alias ? `${info.alias}(PC名: ${info.pc})` : info.pc],
     ['ユーザー', sess.user],
-    ['方式', p.mode === 'vnc' ? 'VNC' : p.mode === 'rdp' ? 'RDP' : '—'],
+    ['方式', mode === 'rdp' ? 'RDP' : 'VNC'],
     ['画面サーバー', (p.servers || []).join(', ') || '—'],
     ['画面サイズ', rfb ? `${rfb._fbWidth} × ${rfb._fbHeight}` : '—'],
     ['モニター数', String((sess.monitors || []).length || 1)],
-    ['使える機能', `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
+    ['使える機能', rdpSeparate() ? '画面・マウス・キーボード(RDP の別セッションでは、コピペと音声は今後対応)' : `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
     ['音声', auxCaps.audio ? '使えます(メニューの「音声」)' : (auxCaps.note || '使えません')],
     ['ファイル転送', 'メニューの「ファイル」'],
-    ['今後対応', 'RDP'],
   ];
   $('infoList').innerHTML = '';
   for (const [k, v] of rows) {
@@ -389,6 +439,7 @@ function openInfo() {
     const dd = document.createElement('dd'); dd.textContent = v || '—';
     $('infoList').append(dt, dd);
   }
+  markMode();
   openPanel('info', '接続情報');
 }
 
@@ -632,7 +683,11 @@ function openAux() {
   ws.onmessage = (e) => {
     if (typeof e.data !== 'string') { audio?.node?.port.postMessage(e.data, [e.data]); return; }
     let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.t === 'caps') { auxCaps = m; updateAudioBtn(); }
+    if (m.t === 'caps') {
+      // xrdp の別セッションは実機の画面とは別なので、実機の音・クリップボードは使わない
+      auxCaps = rdpSeparate() ? { note: 'RDP の別セッションでは、音声は今後対応です' } : m;
+      updateAudioBtn();
+    }
     else if (m.t === 'rate') audio?.node?.port.postMessage({ rate: m.rate });
     else if (m.t === 'clip') { $('clipIn').value = m.text; toast('接続先でコピーされました(コピペ欄に表示)'); }
   };

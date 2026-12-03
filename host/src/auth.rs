@@ -9,7 +9,7 @@ const MAX_FAILS: u32 = 5;
 const LOCK_TIME: Duration = Duration::from_secs(60);
 
 pub struct Sessions {
-    map: Mutex<HashMap<String, (String, Instant)>>,
+    map: Mutex<HashMap<String, (String, Instant, Option<String>)>>,
     fails: Mutex<HashMap<IpAddr, (u32, Instant)>>,
 }
 
@@ -24,17 +24,24 @@ impl Sessions {
         Self { map: Mutex::new(HashMap::new()), fails: Mutex::new(HashMap::new()) }
     }
 
-    pub fn create(&self, user: &str) -> String {
+    /// secret: RDP サーバーへのログインに使うパスワード(メモリーにだけ置き、ログアウトで消える)
+    pub fn create(&self, user: &str, secret: Option<String>) -> String {
         let t = random_token();
         let mut m = self.map.lock().unwrap();
-        m.retain(|_, (_, at)| at.elapsed() < SESSION_TTL);
-        m.insert(t.clone(), (user.to_string(), Instant::now()));
+        m.retain(|_, (_, at, _)| at.elapsed() < SESSION_TTL);
+        m.insert(t.clone(), (user.to_string(), Instant::now(), secret));
         t
     }
 
     pub fn user(&self, token: &str) -> Option<String> {
         let m = self.map.lock().unwrap();
-        m.get(token).filter(|(_, at)| at.elapsed() < SESSION_TTL).map(|(u, _)| u.clone())
+        m.get(token).filter(|(_, at, _)| at.elapsed() < SESSION_TTL).map(|(u, _, _)| u.clone())
+    }
+
+    #[allow(dead_code)]
+    pub fn secret(&self, token: &str) -> Option<String> {
+        let m = self.map.lock().unwrap();
+        m.get(token).filter(|(_, at, _)| at.elapsed() < SESSION_TTL).and_then(|(_, _, p)| p.clone())
     }
 
     pub fn remove(&self, token: &str) {

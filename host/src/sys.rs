@@ -180,7 +180,11 @@ pub fn probe(cfg: &Config) -> Probe {
     if std::env::var("REMO_DEMO").is_ok() {
         p.servers = vec!["内蔵(デモ画面)".into()];
     }
-    // いまは VNC を優先(RDP 対応は次の段階)
+    // 両方あるときは VNC(いまの画面)を既定にし、見る側で切り替えられる
+    #[cfg(not(target_os = "linux"))]
+    {
+        p.rdp = false;
+    }
     p.mode = if p.vnc { "vnc".into() } else if p.rdp { "rdp".into() } else { String::new() };
     p
 }

@@ -54,6 +54,32 @@ pub fn spawn(port: u16, factory: Factory) -> Result<()> {
     Ok(())
 }
 
+/// 1 回だけ使う画面サーバーを 127.0.0.1 の空いているポートで開く(RDP の中継用)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn serve_once(factory: Factory) -> Result<u16> {
+    let l = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = l.local_addr()?.port();
+    std::thread::Builder::new().name("rfb1".into()).spawn(move || {
+        l.set_nonblocking(true).ok();
+        let until = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < until {
+            match l.accept() {
+                Ok((s, _)) => {
+                    s.set_nonblocking(false).ok();
+                    if let Err(e) = session(s, factory) {
+                        tracing::debug!("画面サーバー: 接続終了 {e}");
+                    }
+                    return;
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        // 誰も来なかったときは RDP の接続を閉じる
+        let _ = factory().map(|(c, _)| drop(c));
+    })?;
+    Ok(port)
+}
+
 const ENC_RAW: i32 = 0;
 const ENC_TIGHT: i32 = 7;
 const ENC_DESKTOP_SIZE: i32 = -223;
