@@ -47,7 +47,7 @@ fn main() {
     }
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     let r = match cmd {
-        "run" => run(),
+        "run" => run().inspect_err(|e| tracing::error!("起動できませんでした: {e:#}")),
         "status" => status(),
         "set-name" => set_name(args.get(1).map(String::as_str)),
         "clear-name" => clear_name(),
@@ -78,6 +78,9 @@ fn run() -> Result<()> {
         // Windows は画面のない常駐なので、ログはファイルへ
         let f = std::fs::OpenOptions::new().create(true).append(true).open(home.join("remo-host.log"))?;
         tracing_subscriber::fmt().with_target(false).with_ansi(false).with_writer(Mutex::new(f)).init();
+        // 予期しない停止も記録する
+        std::panic::set_hook(Box::new(|i| tracing::error!("異常終了: {i}")));
+        tracing::info!("Remo Frost {} を起動しています", env!("CARGO_PKG_VERSION"));
     } else {
         tracing_subscriber::fmt().with_target(false).init();
     }
@@ -400,7 +403,7 @@ fn install() -> Result<()> {
 const TASK: &str = "Remo Frost";
 /// 以前の版で使っていた名前(入れ替え時に消す)
 #[cfg(windows)]
-const OLD_TASK: &str = "Remo Frost";
+const OLD_TASK: &str = "Remo Host";
 
 /// 画面を出さずにコマンドを実行する
 #[cfg(windows)]
@@ -428,6 +431,17 @@ fn remove_old_names() {
     let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
     let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
     let _ = std::fs::remove_file(std::path::PathBuf::from(pd).join("Microsoft\\Windows\\Start Menu\\Programs\\Remo Host の接続先.url"));
+}
+
+/// ログの最後のエラーを、画面に出せる形で返す
+#[cfg(windows)]
+fn last_error(home: &std::path::Path) -> String {
+    let log = home.join("remo-host.log");
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    match text.lines().rev().take(30).find(|l| l.contains("ERROR")) {
+        Some(l) => format!("理由: {}", l.split("ERROR").nth(1).unwrap_or(l).trim()),
+        None => format!("詳しくは {} を確認してください。", log.display()),
+    }
 }
 
 #[cfg(windows)]
@@ -582,11 +596,14 @@ fn windows_double_click() -> Result<()> {
         } else if !win::run_exe_as_admin(&inst, "run") {
             bail!("Remo Frost を起動できませんでした");
         }
-        for _ in 0..20 {
+        for _ in 0..40 {
             if running(cfg.http_port) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        if !running(cfg.http_port) {
+            bail!("Remo Frost を起動できませんでした。\n\n{}", last_error(&home));
         }
     }
     win::open_url(&format!("http://localhost:{}/", cfg.http_port));
@@ -631,7 +648,17 @@ fn install() -> Result<()> {
     let cfg = config::load(&home)?;
     let _ = std::fs::write(shortcut_path(), format!("[InternetShortcut]\r\nURL=http://localhost:{}/\r\n", cfg.http_port));
     hidden("schtasks", &["/Run", "/TN", TASK]);
-    std::thread::sleep(std::time::Duration::from_secs(2));
+    let mut ok = false;
+    for _ in 0..40 {
+        if running(cfg.http_port) {
+            ok = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    if !ok {
+        bail!("インストールはできましたが、Remo Frost が起動しませんでした。\n\n{}", last_error(&home));
+    }
     win::open_url(&format!("http://localhost:{}/", cfg.http_port));
     win::message_box(
         "Remo Frost をインストールしました。\n\nブラウザに接続用のアドレスと QR コードが表示されます。\nあとで見るときは、スタートメニューの「Remo Frost の接続先」を開いてください。",
