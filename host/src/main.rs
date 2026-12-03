@@ -1,6 +1,7 @@
 //! Remo Frost(Host) — Remo Frost の見られる側に入れるプログラム
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod auth;
+mod aux;
 mod certs;
 mod config;
 mod rfb;

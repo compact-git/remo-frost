@@ -13,13 +13,14 @@
 | 複数モニター | ○ アプリ内タブ(メイン画面 / サブ画面 / すべて) |
 | 全画面 | ○(iPhone はホーム画面に追加して全画面) |
 | スマホ操作 | ○ 直接タップ / トラックパッド、特殊キー(Ctrl・Alt・Win・Esc・F1〜F12・Ctrl+Alt+Del など)、キーボード |
-| コピペ | Windows は日本語も可、Linux(x11vnc)は英数字のみ |
+| コピペ | 日本語も可(Windows・Linux・Mac)。Linux は xclip か xsel が必要 |
+| 音声 | 接続先の音をブラウザで再生(Windows・Linux。Linux は PipeWire / PulseAudio)。メニューの「音声」で入/切 |
 | 名前で接続 | ○ PC名.local / 別名.local / IP |
 | 接続用アドレスと QR コードの表示 | ○ `remo-host status` |
 | 証明書(自前の認証局) | ○ 自動作成、IP が変わったら自動で発行し直し |
-| 音声・ファイル転送、Linux での日本語コピペ | 今後対応 |
+| ファイル転送・RDP 接続 | 今後対応 |
 | RDP(FreeRDP shadow / xrdp) | 今後対応 |
-| Mac 版 Remo Frost(Host) | 試験中(画面と操作のみ。音声・日本語コピペは今後対応) |
+| Mac 版 Remo Frost(Host) | 試験中(画面・操作・日本語コピペ。音声は今後対応) |
 
 ## 配布物
 

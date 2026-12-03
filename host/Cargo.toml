@@ -1,6 +1,6 @@
 [package]
 name = "remo-host"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2024"
 authors = ["compact"]
 license = "MIT"
@@ -39,4 +39,4 @@ libc = "0.2.191"
 libloading = "0.9.1"
 
 [target."cfg(windows)".dependencies]
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Security", "Win32_UI_HiDpi", "Win32_System_Console", "Win32_UI_Shell", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_LibraryLoader"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Security", "Win32_UI_HiDpi", "Win32_System_Console", "Win32_UI_Shell", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }

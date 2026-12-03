@@ -691,3 +691,91 @@ pub mod tray {
         });
     }
 }
+
+/* ---------------- 音声(WASAPI のループバック録音) ---------------- */
+
+pub mod audio {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use windows::Win32::Media::Audio::*;
+    use windows::Win32::System::Com::*;
+
+    struct Stop(Arc<AtomicBool>);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// スピーカーに出ている音を取り込み、16bit・ステレオにして渡す
+    pub fn start() -> Option<crate::aux::Audio> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
+        let (rtx, rrx) = std::sync::mpsc::channel::<u32>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let s2 = stop.clone();
+        std::thread::spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let r = (|| -> windows::core::Result<()> {
+                let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+                let dev = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
+                let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
+                let fmt = client.GetMixFormat()?;
+                let f = *fmt;
+                let ch = (f.nChannels as usize).max(1);
+                let bits = f.wBitsPerSample;
+                let rate = f.nSamplesPerSec;
+                let float = f.wFormatTag == 3 || (f.wFormatTag == 0xFFFE && bits == 32);
+                client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 1_000_000, 0, fmt, None)?;
+                CoTaskMemFree(Some(fmt as _));
+                let cap: IAudioCaptureClient = client.GetService()?;
+                client.Start()?;
+                let _ = rtx.send(rate);
+                while !s2.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(10));
+                    loop {
+                        if cap.GetNextPacketSize()? == 0 {
+                            break;
+                        }
+                        let mut data: *mut u8 = std::ptr::null_mut();
+                        let mut frames = 0u32;
+                        let mut flags = 0u32;
+                        cap.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+                        let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                        let n = frames as usize;
+                        let mut out = Vec::with_capacity(n * 4);
+                        for i in 0..n {
+                            for c in 0..2usize {
+                                let sc = c.min(ch - 1);
+                                let v: i16 = if silent || data.is_null() {
+                                    0
+                                } else if float {
+                                    let p = data as *const f32;
+                                    ((*p.add(i * ch + sc)).clamp(-1.0, 1.0) * 32767.0) as i16
+                                } else if bits == 16 {
+                                    *(data as *const i16).add(i * ch + sc)
+                                } else {
+                                    0
+                                };
+                                out.extend(v.to_le_bytes());
+                            }
+                        }
+                        cap.ReleaseBuffer(frames)?;
+                        match tx.try_send(out) {
+                            Ok(()) | Err(std::sync::mpsc::TrySendError::Full(_)) => {}
+                            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return client.Stop(),
+                        }
+                    }
+                }
+                client.Stop()
+            })();
+            if let Err(e) = r {
+                tracing::warn!("音声を取り込めません: {e}");
+                let _ = rtx.send(0);
+            }
+            CoUninitialize();
+        });
+        let rate = rrx.recv_timeout(Duration::from_secs(3)).ok().filter(|r| *r > 0)?;
+        Some(crate::aux::Audio::new(rate, rx, Box::new(Stop(stop))))
+    }
+}

@@ -124,7 +124,11 @@ function connect() {
     show($('cred'), false);
     status('画面サーバーの認証に失敗しました', e.detail.reason || '', { spin: false, retry: true, logout: true });
   });
-  rfb.addEventListener('clipboard', (e) => { $('clipIn').value = e.detail.text; toast('接続先でコピーされました(コピペ欄に表示)'); });
+  rfb.addEventListener('clipboard', (e) => {
+    if (auxCaps.clip) return; // 補助チャネルの方で受け取る(日本語が化けないため)
+    $('clipIn').value = e.detail.text;
+    toast('接続先でコピーされました(コピペ欄に表示)');
+  });
 }
 
 let connectTimer;
@@ -136,6 +140,7 @@ function onConnect() {
   setTab(current);
   $('session').classList.toggle('srv-cursor', serverCursor());
   requestAnimationFrame(balanceTools);
+  openAux();
   applyTouch();
   toast('接続しました');
   hideToolbarSoon();
@@ -144,6 +149,7 @@ function onConnect() {
 
 function onDisconnect(e) {
   clearTimeout(connectTimer);
+  closeAux();
   show($('cred'), false);
   if (userClosed) return;
   if (!e.detail.clean && retries < 3) {
@@ -303,7 +309,7 @@ bar.addEventListener('pointerdown', hideToolbarSoon);
 bar.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, clipboard, info: openInfo, disconnect, hide: hideToolbar, pin: () => setPin(!pinned) })[b.dataset.act]();
+  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, audio: toggleAudio, clipboard, info: openInfo, disconnect, hide: hideToolbar, pin: () => setPin(!pinned) })[b.dataset.act]();
 });
 
 async function fullscreen() {
@@ -327,6 +333,7 @@ document.addEventListener('fullscreenchange', () => {
 
 function disconnect() {
   userClosed = true;
+  closeAux();
   rfb?.disconnect();
   status('切断しました', '', { spin: false, retry: true, logout: true });
 }
@@ -342,7 +349,7 @@ function openPanel(kind, title) {
 $('panelClose').onclick = () => { show($('panel'), false); hideToolbarSoon(); };
 
 // 接続先が拡張クリップボード(UTF-8)に対応していれば日本語も通る
-const clipUtf8 = () => !!rfb?._clipboardServerCapabilitiesFormats?.[1];
+const clipUtf8 = () => !!rfb?._clipboardServerCapabilitiesFormats?.[1] || !!auxCaps.clip;
 function clipboard() {
   $('clipNote').textContent = clipUtf8()
     ? '日本語もそのまま送れます'
@@ -352,7 +359,8 @@ function clipboard() {
 $('clipSend').onclick = () => {
   const t = $('clipOut').value;
   if (!t) return;
-  rfb.clipboardPasteFrom(t);
+  if (auxCaps.clip && aux?.readyState === 1) aux.send(JSON.stringify({ t: 'clip', text: t }));
+  else rfb.clipboardPasteFrom(t);
   toast('送りました。接続先で Ctrl+V で貼り付けできます');
 };
 $('clipCopy').onclick = async () => {
@@ -370,7 +378,8 @@ function openInfo() {
     ['画面サイズ', rfb ? `${rfb._fbWidth} × ${rfb._fbHeight}` : '—'],
     ['モニター数', String((sess.monitors || []).length || 1)],
     ['使える機能', `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
-    ['今後対応', '音声・ファイル転送・RDP'],
+    ['音声', auxCaps.audio ? '使えます(メニューの「音声」)' : (auxCaps.note || '使えません')],
+    ['今後対応', 'ファイル転送・RDP'],
   ];
   $('infoList').innerHTML = '';
   for (const [k, v] of rows) {
@@ -607,6 +616,71 @@ $('zoomSlider').addEventListener('input', (e) => zoomTo(Number(e.target.value) /
     const vp = $('viewport').getBoundingClientRect();
     zoomTo(vw.z * Math.exp(-e.deltaY / 400), e.clientX - vp.left, e.clientY - vp.top);
   }, { passive: false });
+}
+
+/* ---------- 補助チャネル(音声・クリップボード) ---------- */
+let aux = null;
+let auxCaps = {};
+let audio = null;
+function openAux() {
+  closeAux();
+  auxCaps = {};
+  const ws = new WebSocket(`wss://${location.host}/ws/aux`);
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') { audio?.node?.port.postMessage(e.data, [e.data]); return; }
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === 'caps') { auxCaps = m; updateAudioBtn(); }
+    else if (m.t === 'rate') audio?.node?.port.postMessage({ rate: m.rate });
+    else if (m.t === 'clip') { $('clipIn').value = m.text; toast('接続先でコピーされました(コピペ欄に表示)'); }
+  };
+  ws.onclose = () => { if (aux === ws) { aux = null; stopAudio(false); } };
+  aux = ws;
+}
+function closeAux() {
+  stopAudio(false);
+  if (aux) { const a = aux; aux = null; try { a.close(); } catch { /* 無視 */ } }
+}
+function updateAudioBtn() {
+  const b = $('audioBtn');
+  b.classList.toggle('on', !!audio);
+  b.style.opacity = auxCaps.audio ? '' : '.45';
+  $('audioLabel').textContent = audio ? '音声オン' : '音声';
+}
+// 受け取った 16bit・ステレオの音を鳴らす(周波数の違いは間引き/水増しで合わせる)
+const PCM_WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.q=[];this.cur=null;this.pos=0;this.step=1;this.frac=0;this.started=false;
+this.port.onmessage=e=>{const d=e.data;if(d&&d.rate){this.step=d.rate/sampleRate;return}this.q.push(new Int16Array(d));if(this.q.length>40)this.q.splice(0,this.q.length-8)}}
+process(_,o){const L=o[0][0],R=o[0][1]||L;if(!this.started){if(this.q.length<4){L.fill(0);R.fill(0);return true}this.started=true}
+for(let i=0;i<L.length;i++){while(!this.cur||this.pos>=this.cur.length){this.cur=this.q.shift();this.pos=0;if(!this.cur)break}
+if(!this.cur){this.started=false;L[i]=0;R[i]=0;continue}L[i]=this.cur[this.pos]/32768;R[i]=this.cur[this.pos+1]/32768;
+this.frac+=this.step;const a=Math.floor(this.frac);this.frac-=a;this.pos+=a*2}return true}}registerProcessor('remo-pcm',P)`;
+async function toggleAudio() {
+  if (audio) { stopAudio(true); return; }
+  if (!auxCaps.audio) { toast(auxCaps.note || 'この接続先では音声を使えません'); return; }
+  if (!aux || aux.readyState !== 1) { toast('接続先の準備ができていません。少し待ってからもう一度押してください'); return; }
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const url = URL.createObjectURL(new Blob([PCM_WORKLET], { type: 'text/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    URL.revokeObjectURL(url);
+    const node = new AudioWorkletNode(ctx, 'remo-pcm', { outputChannelCount: [2] });
+    node.connect(ctx.destination);
+    await ctx.resume();
+    audio = { ctx, node };
+    aux.send(JSON.stringify({ t: 'audio', on: true }));
+    toast('接続先の音を再生します');
+  } catch {
+    audio = null;
+    toast('この端末・ブラウザでは音声を再生できません(HTTPS で開いているか確認してください)');
+  }
+  updateAudioBtn();
+}
+function stopAudio(send) {
+  if (!audio) return;
+  if (send && aux?.readyState === 1) aux.send(JSON.stringify({ t: 'audio', on: false }));
+  try { audio.ctx.close(); } catch { /* 無視 */ }
+  audio = null;
+  updateAudioBtn();
 }
 
 applyTouch();

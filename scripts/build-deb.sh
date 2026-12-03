@@ -33,7 +33,7 @@ Maintainer: compact
 Section: net
 Priority: optional
 Depends: libc6 (>= 2.28), libpam0g
-Recommends: x11vnc
+Recommends: x11vnc, xclip, pulseaudio-utils | pipewire-bin
 Description: Remo Frost Web の接続先に入れる補助プログラム
  ブラウザから、この PC の実機画面を操作できるようにします(同じ LAN 内のみ)。
 CTRL

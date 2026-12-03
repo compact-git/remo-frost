@@ -68,6 +68,7 @@ pub fn https_router(app: Arc<App>) -> Router {
         .route("/api/session", get(session))
         .route("/api/monitors", get(monitors))
         .route("/ws/vnc", get(ws_vnc))
+        .route("/ws/aux", get(ws_aux))
         .route("/remo-ca.crt", get(ca_der))
         .route("/remo-ca.pem", get(ca_pem))
         .route("/remo-ca.mobileconfig", get(ca_profile))
@@ -313,4 +314,138 @@ async fn static_file(uri: Uri) -> Response {
 
 async fn setup_page() -> Response {
     asset("setup.html").unwrap_or_else(|| (StatusCode::NOT_FOUND, "見つかりません").into_response())
+}
+
+/* ---------------- 補助チャネル(音声・クリップボード) ---------------- */
+
+static DEMO_CLIP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+fn demo() -> bool {
+    std::env::var("REMO_DEMO").is_ok()
+}
+
+async fn ws_aux(State(app): S, h: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    if !same_origin(&h) {
+        return err(StatusCode::FORBIDDEN, "不正なアクセスです");
+    }
+    if current_user(&app, &h).is_none() {
+        return err(StatusCode::UNAUTHORIZED, "ログインしてください");
+    }
+    ws.on_upgrade(move |sock| async move {
+        if let Err(e) = aux_session(app, sock).await {
+            tracing::debug!("補助チャネル終了: {e}");
+        }
+    })
+}
+
+#[derive(Deserialize)]
+struct AuxMsg {
+    t: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    on: bool,
+}
+
+enum AuxOut {
+    Rate(u32),
+    Pcm(Vec<u8>),
+}
+
+async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let cfg = app.cfg.clone();
+    let caps = if demo() {
+        crate::aux::Caps { audio: true, clip: true, rate: 48000, note: String::new() }
+    } else {
+        let c2 = cfg.clone();
+        tokio::task::spawn_blocking(move || crate::aux::caps(&c2)).await?
+    };
+    let (mut tx, mut rx) = sock.split();
+    let mut hello = serde_json::to_value(&caps)?;
+    hello["t"] = json!("caps");
+    tx.send(Message::Text(hello.to_string().into())).await?;
+
+    let (atx, mut arx) = tokio::sync::mpsc::channel::<AuxOut>(64);
+    let mut audio_on: Option<Arc<AtomicBool>> = None;
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(1500));
+    let mut last_clip: Option<String> = None;
+
+    loop {
+        tokio::select! {
+            m = rx.next() => {
+                let Some(m) = m else { break };
+                let Message::Text(t) = m? else { continue };
+                let Ok(msg) = serde_json::from_str::<AuxMsg>(&t) else { continue };
+                match msg.t.as_str() {
+                    "clip" if caps.clip => {
+                        last_clip = Some(msg.text.clone());
+                        if demo() {
+                            tracing::info!("デモ: 補助チャネルでクリップボード受信「{}」", msg.text);
+                            *DEMO_CLIP.lock().unwrap() = msg.text;
+                        } else {
+                            let c2 = cfg.clone();
+                            tokio::task::spawn_blocking(move || crate::aux::clip_set(&c2, &msg.text));
+                        }
+                    }
+                    "audio" if caps.audio => {
+                        if let Some(f) = audio_on.take() {
+                            f.store(false, Ordering::SeqCst);
+                        }
+                        if msg.on {
+                            let flag = Arc::new(AtomicBool::new(true));
+                            audio_on = Some(flag.clone());
+                            let (c2, atx2) = (cfg.clone(), atx.clone());
+                            tokio::task::spawn_blocking(move || {
+                                let a = if demo() { Some(crate::aux::demo_audio()) } else { crate::aux::audio_start(&c2) };
+                                let Some(a) = a else {
+                                    tracing::warn!("音声を開始できません");
+                                    return;
+                                };
+                                tracing::info!("音声の送信を開始({} Hz)", a.rate);
+                                // 最初に周波数を知らせる(4 バイト)
+                                let _ = atx2.blocking_send(AuxOut::Rate(a.rate));
+                                while flag.load(Ordering::SeqCst) {
+                                    match a.rx.recv_timeout(std::time::Duration::from_millis(500)) {
+                                        Ok(b) => {
+                                            if atx2.blocking_send(AuxOut::Pcm(b)).is_err() {
+                                                break;
+                                            }
+                                        }
+                                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                                        Err(_) => break,
+                                    }
+                                }
+                                tracing::info!("音声の送信を終了");
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Some(o) = arx.recv() => match o {
+                AuxOut::Rate(rate) => tx.send(Message::Text(json!({"t":"rate","rate":rate}).to_string().into())).await?,
+                AuxOut::Pcm(b) => tx.send(Message::Binary(b.into())).await?,
+            },
+            _ = tick.tick(), if caps.clip => {
+                let now = if demo() {
+                    Some(DEMO_CLIP.lock().unwrap().clone())
+                } else {
+                    let c2 = cfg.clone();
+                    tokio::task::spawn_blocking(move || crate::aux::clip_get(&c2)).await.ok().flatten()
+                };
+                if let Some(now) = now {
+                    if last_clip.is_none() {
+                        last_clip = Some(now); // 接続した時点の内容は送らない
+                    } else if last_clip.as_deref() != Some(now.as_str()) {
+                        last_clip = Some(now.clone());
+                        tx.send(Message::Text(json!({"t":"clip","text":now}).to_string().into())).await?;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(f) = audio_on {
+        f.store(false, Ordering::SeqCst);
+    }
+    Ok(())
 }

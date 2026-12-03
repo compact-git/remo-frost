@@ -198,7 +198,7 @@ pub struct Monitor {
 
 /// X サーバーの認証ファイル(-auth)を、動いている X のプロセスから探す
 #[cfg(target_os = "linux")]
-fn find_xauthority(display: &str) -> Option<String> {
+pub fn find_xauthority(display: &str) -> Option<String> {
     let rd = std::fs::read_dir("/proc").ok()?;
     for e in rd.flatten() {
         let Ok(raw) = std::fs::read(e.path().join("cmdline")) else { continue };
