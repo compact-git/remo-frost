@@ -8,7 +8,7 @@ mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/lib/systemd/system" "$ROOT/etc/pa
 install -m 755 "$BIN" "$ROOT/usr/bin/remo-host"
 cat > "$ROOT/lib/systemd/system/remo-host.service" <<UNIT
 [Unit]
-Description=Remo Host (Remo Frost Web)
+Description=Remo Frost(Host)
 After=network-online.target
 Wants=network-online.target
 
@@ -21,7 +21,7 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
 cat > "$ROOT/etc/pam.d/remo-host" <<PAM
-# Remo Host のログイン照合
+# Remo Frost(Host) のログイン照合
 auth include common-auth
 account include common-account
 PAM

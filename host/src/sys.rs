@@ -99,7 +99,7 @@ impl Announcer {
         }
         for n in &names {
             let host = format!("{n}.local.");
-            match mdns_sd::ServiceInfo::new("_https._tcp.local.", &format!("Remo Host {n}"), &host, &ips[..], cfg.https_port, None::<std::collections::HashMap<String, String>>) {
+            match mdns_sd::ServiceInfo::new("_https._tcp.local.", &format!("Remo Frost {n}"), &host, &ips[..], cfg.https_port, None::<std::collections::HashMap<String, String>>) {
                 Ok(info) => {
                     let info = if ips.is_empty() { info.enable_addr_auto() } else { info };
                     if let Err(e) = daemon.register(info) {

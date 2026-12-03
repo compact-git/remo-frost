@@ -1,4 +1,4 @@
-# Remo Host をビルドする。release ブランチにプッシュすると、その版を Releases に公開する
+# Remo Frost(Host) をビルドする。release ブランチにプッシュすると、その版を Releases に公開する
 name: build
 on:
   push:
@@ -79,7 +79,7 @@ jobs:
             exit 0
           fi
           cat > notes.md <<NOTES
-          ## Remo Host ${TAG}
+          ## Remo Frost ${TAG}
 
           | 見られる側の OS | 入れ方 |
           |---|---|
@@ -91,4 +91,4 @@ jobs:
 
           ※ Mac 版は試験中です(画面と操作のみ。音声・日本語のコピペは今後対応)。
           NOTES
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Remo Host $TAG" --notes-file notes.md
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Remo Frost $TAG" --notes-file notes.md

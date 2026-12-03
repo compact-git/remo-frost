@@ -453,7 +453,7 @@ pub fn logon(user: &str, pass: &str) -> Result<bool, String> {
 
 pub fn message_box(text: &str, yes_no: bool) -> bool {
     let t = wide(text);
-    let c = wide("Remo Host");
+    let c = wide("Remo Frost");
     let style = if yes_no { MB_YESNO | MB_ICONQUESTION } else { MB_OK | MB_ICONINFORMATION };
     unsafe { MessageBoxW(Some(HWND::default()), PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), style) == IDYES }
 }
@@ -514,9 +514,9 @@ pub mod tray {
     /// メニューで選ばれたあとの動き
     pub enum After {
         Keep,
-        /// アイコンだけ消す(Remo Host は動き続ける)
+        /// アイコンだけ消す(Remo Frost は動き続ける)
         Remove,
-        /// Remo Host を終了する
+        /// Remo Frost を終了する
         Exit,
     }
 
@@ -595,7 +595,7 @@ pub mod tray {
             item(m, MF_STRING | if auto { MF_CHECKED } else { MF_UNCHECKED }, CMD_AUTOSTART, "Windows の起動時に自動で開始する");
             item(m, MF_STRING | MF_CHECKED, CMD_TRAY, "タスクトレイにアイコンを表示する");
             item(m, MF_SEPARATOR, 0, "");
-            item(m, MF_STRING, CMD_STOP, "Remo Host を停止");
+            item(m, MF_STRING, CMD_STOP, "Remo Frost を停止");
             item(m, MF_STRING, CMD_UNINSTALL, "アンインストール…");
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
@@ -663,7 +663,7 @@ pub mod tray {
             RegisterClassW(&wc);
             let tb = wide("TaskbarCreated");
             TASKBAR_CREATED.store(RegisterWindowMessageW(PCWSTR(tb.as_ptr())), Ordering::SeqCst);
-            let title = wide("Remo Host");
+            let title = wide("Remo Frost");
             let Ok(hwnd) = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(class.as_ptr()),

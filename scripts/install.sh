@@ -1,5 +1,5 @@
 #!/bin/sh
-# Remo Host のインストール(Linux / Mac)
+# Remo Frost(Host) のインストール(Linux / Mac)
 #   curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/install.sh | sudo sh
 set -eu
 REPO="compact-git/remo-frost"
@@ -32,7 +32,7 @@ esac
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-say "Remo Host v$V をダウンロードしています…"
+say "Remo Frost(Host) v$V をダウンロードしています…"
 curl -fSL --progress-bar -o "$TMP/remo-host" "https://github.com/$REPO/releases/download/$TAG/$FILE" || die "ダウンロードできませんでした($FILE)"
 chmod +x "$TMP/remo-host"
 "$TMP/remo-host" install

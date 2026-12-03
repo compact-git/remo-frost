@@ -1,4 +1,4 @@
-//! Remo Host — Remo Frost Web の接続先に入れる補助プログラム
+//! Remo Frost(Host) — Remo Frost の見られる側に入れるプログラム
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod auth;
 mod certs;
@@ -13,13 +13,13 @@ use anyhow::{bail, Context, Result};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-const HELP: &str = "Remo Host — Remo Frost Web の接続先に入れる補助プログラム
+const HELP: &str = "Remo Frost(Host) — Remo Frost の見られる側に入れるプログラム
 
 使い方:
   remo-host status            接続用アドレス(別名・PC名・IP)と QR コードを表示
   remo-host set-name <名前>   分かりやすい別名を付ける(例: remo → https://remo.local:8443)
   remo-host clear-name        別名を消す(PC名と IP はそのまま使えます)
-  remo-host set-password      Remo Host 独自のパスワードを設定(ログイン名は remo)
+  remo-host set-password      Remo Frost 独自のパスワードを設定(ログイン名は remo)
   remo-host clear-password    独自のパスワードを消す
   remo-host install           常駐サービスとして登録して起動(管理者権限が必要)
   remo-host uninstall         常駐サービスを止めて登録を外す
@@ -56,7 +56,7 @@ fn main() {
         "install" => install(),
         "uninstall" => uninstall(),
         "version" | "--version" | "-V" => {
-            println!("Remo Host {}", env!("CARGO_PKG_VERSION"));
+            println!("Remo Frost(Host) {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         _ => {
@@ -134,7 +134,7 @@ fn run() -> Result<()> {
 
         #[cfg(windows)]
         tray_watch();
-        tracing::info!("Remo Host {} を起動しました(PC名: {})", env!("CARGO_PKG_VERSION"), sys::pc_name());
+        tracing::info!("Remo Frost {} を起動しました(PC名: {})", env!("CARGO_PKG_VERSION"), sys::pc_name());
         for a in sys::addresses(&cfg) {
             tracing::info!("接続用アドレス({}): {}", a.label, a.url);
         }
@@ -190,7 +190,7 @@ fn set_password() -> Result<()> {
     Ok(())
 }
 
-/// タスクトレイのアイコンを表示する設定に戻す(動いている Remo Host が数秒で拾う)
+/// タスクトレイのアイコンを表示する設定に戻す(動いている Remo Frost が数秒で拾う)
 fn show_tray() -> Result<()> {
     let home = config::home_dir();
     let mut c = config::load(&home)?;
@@ -224,7 +224,7 @@ fn terminal_qr(text: &str) -> String {
 fn status() -> Result<()> {
     let home = config::home_dir();
     let cfg = config::load(&home)?;
-    println!("Remo Host {}", env!("CARGO_PKG_VERSION"));
+    println!("Remo Frost(Host) {}", env!("CARGO_PKG_VERSION"));
     println!("PC名: {}", sys::pc_name());
     println!("別名: {}", if cfg.alias.is_empty() { "(未設定)".to_string() } else { cfg.alias.clone() });
     let ips = sys::lan_ips();
@@ -259,7 +259,7 @@ fn restart_service() {
         std::thread::sleep(std::time::Duration::from_millis(800));
         let ok = hidden("schtasks", &["/Run", "/TN", TASK]);
         if ok {
-            println!("Remo Host を再起動しました。");
+            println!("Remo Frost を再起動しました。");
             return;
         }
     }
@@ -267,7 +267,7 @@ fn restart_service() {
     {
         let ok = std::process::Command::new("systemctl").args(["try-restart", "remo-host"]).status().map(|s| s.success()).unwrap_or(false);
         if ok {
-            println!("Remo Host を再起動しました。");
+            println!("Remo Frost を再起動しました。");
             return;
         }
     }
@@ -275,11 +275,11 @@ fn restart_service() {
     {
         let ok = std::process::Command::new("launchctl").args(["kickstart", "-k", "system/tokyo.rider.remo-host"]).status().map(|s| s.success()).unwrap_or(false);
         if ok {
-            println!("Remo Host を再起動しました。");
+            println!("Remo Frost を再起動しました。");
             return;
         }
     }
-    println!("設定を反映するには Remo Host を再起動してください。");
+    println!("設定を反映するには Remo Frost を再起動してください。");
 }
 
 fn set_name(name: Option<&str>) -> Result<()> {
@@ -342,8 +342,8 @@ fn install() -> Result<()> {
     } else {
         "auth required pam_unix.so\naccount required pam_unix.so\n"
     };
-    std::fs::write("/etc/pam.d/remo-host", format!("# Remo Host のログイン照合\n{pam}"))?;
-    let unit = "[Unit]\nDescription=Remo Host (Remo Frost Web)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart=/usr/local/bin/remo-host run\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n";
+    std::fs::write("/etc/pam.d/remo-host", format!("# Remo Frost のログイン照合\n{pam}"))?;
+    let unit = "[Unit]\nDescription=Remo Frost(Host)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart=/usr/local/bin/remo-host run\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n";
     std::fs::write("/etc/systemd/system/remo-host.service", unit)?;
     let home = config::home_dir();
     std::fs::create_dir_all(&home)?;
@@ -357,7 +357,7 @@ fn install() -> Result<()> {
     if !ok {
         bail!("サービスを起動できませんでした(journalctl -u remo-host で確認してください)");
     }
-    println!("Remo Host を常駐サービスとして登録しました。\n");
+    println!("Remo Frost を常駐サービスとして登録しました。\n");
     std::thread::sleep(std::time::Duration::from_secs(1));
     status()
 }
@@ -391,12 +391,15 @@ fn install() -> Result<()> {
     }
     let _ = Command::new("launchctl").args(["bootout", "system", p]).status();
     Command::new("launchctl").args(["bootstrap", "system", p]).status()?;
-    println!("Remo Host を常駐サービスとして登録しました。\n");
+    println!("Remo Frost を常駐サービスとして登録しました。\n");
     status()
 }
 
 #[cfg(windows)]
-const TASK: &str = "Remo Host";
+const TASK: &str = "Remo Frost";
+/// 以前の版で使っていた名前(入れ替え時に消す)
+#[cfg(windows)]
+const OLD_TASK: &str = "Remo Frost";
 
 /// 画面を出さずにコマンドを実行する
 #[cfg(windows)]
@@ -416,6 +419,16 @@ fn installed_exe() -> std::path::PathBuf {
     install_dir().join("remo-host.exe")
 }
 
+/// 以前の版の名前(Remo Host)で登録したものを消す
+#[cfg(windows)]
+fn remove_old_names() {
+    let _ = hidden("schtasks", &["/End", "/TN", OLD_TASK]);
+    let _ = hidden("schtasks", &["/Delete", "/TN", OLD_TASK, "/F"]);
+    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+    let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
+    let _ = std::fs::remove_file(std::path::PathBuf::from(pd).join("Microsoft\\Windows\\Start Menu\\Programs\\Remo Host の接続先.url"));
+}
+
 #[cfg(windows)]
 fn task_exists() -> bool {
     hidden("schtasks", &["/Query", "/TN", TASK])
@@ -432,7 +445,7 @@ fn delete_task() -> bool {
     hidden("schtasks", &["/Delete", "/TN", TASK, "/F"])
 }
 
-/// Remo Host が動いているか(証明書の導入ページの待ち受けで判断)
+/// Remo Frost が動いているか(証明書の導入ページの待ち受けで判断)
 #[cfg(windows)]
 fn running(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_millis(500)).is_ok()
@@ -441,7 +454,7 @@ fn running(port: u16) -> bool {
 #[cfg(windows)]
 fn shortcut_path() -> std::path::PathBuf {
     let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
-    std::path::PathBuf::from(pd).join("Microsoft\\Windows\\Start Menu\\Programs\\Remo Host の接続先.url")
+    std::path::PathBuf::from(pd).join("Microsoft\\Windows\\Start Menu\\Programs\\Remo Frost の接続先.url")
 }
 
 /// 設定で「表示する」になっていればトレイのアイコンを出す(あとから表示に戻したときも拾う)
@@ -451,7 +464,7 @@ fn tray_watch() {
         if let Ok(cfg) = config::load(&config::home_dir()) {
             if cfg.tray && !win::tray::active() {
                 let name = if cfg.alias.is_empty() { sys::pc_name() } else { format!("{}・{}", cfg.alias, sys::pc_name()) };
-                win::tray::spawn(&format!("Remo Host v{}({name})", env!("CARGO_PKG_VERSION")), tray_command, task_exists);
+                win::tray::spawn(&format!("Remo Frost v{}({name})", env!("CARGO_PKG_VERSION")), tray_command, task_exists);
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -471,7 +484,7 @@ fn tray_command(cmd: u32) -> win::tray::After {
         CMD_AUTOSTART => {
             if task_exists() {
                 if delete_task() {
-                    win::message_box("Windows の起動時に自動で開始しないようにしました。\n\nいまの Remo Host は動き続けます。止めるときはメニューの「Remo Host を停止」を選んでください。", false);
+                    win::message_box("Windows の起動時に自動で開始しないようにしました。\n\nいまの Remo Frost は動き続けます。止めるときはメニューの「Remo Frost を停止」を選んでください。", false);
                 }
             } else {
                 let exe = std::env::current_exe().unwrap_or_else(|_| installed_exe());
@@ -484,7 +497,7 @@ fn tray_command(cmd: u32) -> win::tray::After {
             After::Keep
         }
         CMD_TRAY => {
-            if !win::message_box("タスクトレイのアイコンを消しますか?\n\nRemo Host は動き続けます。もう一度アイコンを出すには、Remo Host(remo-host.exe)をダブルクリックしてください。", true) {
+            if !win::message_box("タスクトレイのアイコンを消しますか?\n\nRemo Frost は動き続けます。もう一度アイコンを出すには、Remo Frost(remo-host.exe)をダブルクリックしてください。", true) {
                 return After::Keep;
             }
             if let Ok(mut c) = config::load(&home) {
@@ -495,19 +508,20 @@ fn tray_command(cmd: u32) -> win::tray::After {
         }
         CMD_STOP => {
             let auto = task_exists();
-            let note = if auto { "次にログオンしたときに、また自動で開始します。" } else { "もう一度使うときは、Remo Host(remo-host.exe)をダブルクリックしてください。" };
-            if win::message_box(&format!("Remo Host を停止しますか?\n接続中の画面は切断されます。\n\n{note}"), true) {
+            let note = if auto { "次にログオンしたときに、また自動で開始します。" } else { "もう一度使うときは、Remo Frost(remo-host.exe)をダブルクリックしてください。" };
+            if win::message_box(&format!("Remo Frost を停止しますか?\n接続中の画面は切断されます。\n\n{note}"), true) {
                 tracing::info!("タスクトレイから停止しました");
                 return After::Exit;
             }
             After::Keep
         }
         CMD_UNINSTALL => {
-            if !win::message_box("Remo Host をアンインストールしますか?\n\n自動で開始する設定、ファイアウォールの設定、スタートメニューの項目を消して、Remo Host を停止します。設定と証明書は残ります。", true) {
+            if !win::message_box("Remo Frost をアンインストールしますか?\n\n自動で開始する設定、ファイアウォールの設定、スタートメニューの項目を消して、Remo Frost を停止します。設定と証明書は残ります。", true) {
                 return After::Keep;
             }
             let _ = delete_task();
-            let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+            remove_old_names();
+            let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Frost"]);
             let _ = std::fs::remove_file(shortcut_path());
             // 実行中の exe は自分では消せないので、終了後に消す
             let dir = install_dir();
@@ -516,7 +530,7 @@ fn tray_command(cmd: u32) -> win::tray::After {
                 use std::os::windows::process::CommandExt;
                 let _ = std::process::Command::new("cmd").args(["/C", &cmdline]).creation_flags(0x0800_0000).spawn();
             }
-            win::message_box("Remo Host をアンインストールしました。", false);
+            win::message_box("Remo Frost をアンインストールしました。", false);
             After::Exit
         }
         _ => After::Keep,
@@ -528,7 +542,7 @@ fn windows_double_click() -> Result<()> {
     let inst = installed_exe();
     if !inst.exists() {
         if win::message_box(
-            "Remo Host をこの PC にインストールしますか?\n\nインストールすると、ほかの端末のブラウザからこの PC の画面を操作できるようになります(同じ LAN 内のみ)。",
+            "Remo Frost をこの PC にインストールしますか?\n\nインストールすると、ほかの端末のブラウザからこの PC の画面を操作できるようになります(同じ LAN 内のみ)。",
             true,
         ) && !win::run_as_admin("install")
         {
@@ -541,7 +555,7 @@ fn windows_double_click() -> Result<()> {
     let same = std::fs::canonicalize(&me).ok() == std::fs::canonicalize(&inst).ok();
     if !same && std::fs::read(&me).ok() != std::fs::read(&inst).ok() {
         if win::message_box(
-            &format!("この PC には別の版の Remo Host が入っています。\n\nこの版(v{})に置き換えますか?\n設定と証明書はそのまま引き継ぎます。", env!("CARGO_PKG_VERSION")),
+            &format!("この PC には別の版の Remo Frost が入っています。\n\nこの版(v{})に置き換えますか?\n設定と証明書はそのまま引き継ぎます。", env!("CARGO_PKG_VERSION")),
             true,
         ) {
             if !win::run_as_admin("install") {
@@ -552,8 +566,8 @@ fn windows_double_click() -> Result<()> {
     }
     let home = config::home_dir();
     let mut cfg = config::load(&home)?;
-    // タスクトレイのアイコンを消していたら、出すか確かめる(動いている Remo Host が数秒で拾う)
-    if !cfg.tray && win::message_box("タスクトレイに Remo Host のアイコンを表示しますか?", true) {
+    // タスクトレイのアイコンを消していたら、出すか確かめる(動いている Remo Frost が数秒で拾う)
+    if !cfg.tray && win::message_box("タスクトレイに Remo Frost のアイコンを表示しますか?", true) {
         cfg.tray = true;
         if config::save(&home, &cfg).is_err() {
             // 設定ファイルは管理者でないと書けないことがある
@@ -565,7 +579,7 @@ fn windows_double_click() -> Result<()> {
         if task_exists() {
             let _ = hidden("schtasks", &["/Run", "/TN", TASK]);
         } else if !win::run_exe_as_admin(&inst, "run") {
-            bail!("Remo Host を起動できませんでした");
+            bail!("Remo Frost を起動できませんでした");
         }
         for _ in 0..20 {
             if running(cfg.http_port) {
@@ -591,6 +605,7 @@ fn install() -> Result<()> {
     let _ = std::fs::remove_file(dir.join(".w"));
     let dest = dir.join("remo-host.exe");
     let exe = std::env::current_exe()?;
+    remove_old_names();
     let _ = hidden("schtasks", &["/End", "/TN", TASK]);
     if exe != dest {
         let me = std::process::id().to_string();
@@ -599,10 +614,10 @@ fn install() -> Result<()> {
         std::fs::copy(&exe, &dest).context("Program Files に置けません")?;
     }
     let d = dest.to_string_lossy().to_string();
-    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Frost"]);
     hidden(
         "netsh",
-        &["advfirewall", "firewall", "add", "rule", "name=Remo Host", "dir=in", "action=allow", &format!("program={d}"), "remoteip=localsubnet", "enable=yes", "profile=any"],
+        &["advfirewall", "firewall", "add", "rule", "name=Remo Frost", "dir=in", "action=allow", &format!("program={d}"), "remoteip=localsubnet", "enable=yes", "profile=any"],
     );
     let home = config::home_dir();
     std::fs::create_dir_all(&home)?;
@@ -618,7 +633,7 @@ fn install() -> Result<()> {
     std::thread::sleep(std::time::Duration::from_secs(2));
     win::open_url(&format!("http://localhost:{}/", cfg.http_port));
     win::message_box(
-        "Remo Host をインストールしました。\n\nブラウザに接続用のアドレスと QR コードが表示されます。\nあとで見るときは、スタートメニューの「Remo Host の接続先」を開いてください。",
+        "Remo Frost をインストールしました。\n\nブラウザに接続用のアドレスと QR コードが表示されます。\nあとで見るときは、スタートメニューの「Remo Frost の接続先」を開いてください。",
         false,
     );
     Ok(())
@@ -626,9 +641,10 @@ fn install() -> Result<()> {
 
 #[cfg(windows)]
 fn uninstall() -> Result<()> {
+    remove_old_names();
     let _ = hidden("schtasks", &["/End", "/TN", TASK]);
     let ok = hidden("schtasks", &["/Delete", "/TN", TASK, "/F"]);
-    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Host"]);
+    let _ = hidden("netsh", &["advfirewall", "firewall", "delete", "rule", "name=Remo Frost"]);
     let _ = std::fs::remove_file(shortcut_path());
     let me = std::process::id().to_string();
     let _ = hidden("taskkill", &["/F", "/IM", "remo-host.exe", "/FI", &format!("PID ne {me}")]);

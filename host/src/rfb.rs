@@ -1,7 +1,7 @@
 //! 内蔵の画面サーバー(RFB / VNC 形式)
 //!
-//! Remo Host の中で動き、同じ PC 内(127.0.0.1)からの接続だけを受け付ける。
-//! ログインの関門は Remo Host の HTTPS 側が受け持つので、ここでは認証しない。
+//! Remo Frost の中で動き、同じ PC 内(127.0.0.1)からの接続だけを受け付ける。
+//! ログインの関門は Remo Frost の HTTPS 側が受け持つので、ここでは認証しない。
 //! 画面は変化したタイルだけを JPEG(Tight 形式)で送る。
 //! クリップボードは拡張クリップボード(UTF-8)に対応し、日本語もそのまま通る。
 use anyhow::{bail, Result};
@@ -117,7 +117,7 @@ fn session(mut s: TcpStream, factory: Factory) -> Result<()> {
     let _ = read_u8(&mut s)?;
     s.write_all(&0u32.to_be_bytes())?;
     let _shared = read_u8(&mut s)?;
-    let name = format!("Remo Host ({})", crate::sys::pc_name());
+    let name = format!("Remo Frost ({})", crate::sys::pc_name());
     let mut init = vec![];
     init.extend((first.w as u16).to_be_bytes());
     init.extend((first.h as u16).to_be_bytes());

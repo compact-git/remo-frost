@@ -24,9 +24,9 @@ pub struct Config {
     pub transfer_dir: String,
     /// ファイル転送の1ファイルあたりの上限(MB)
     pub transfer_limit_mb: u64,
-    /// Remo Host 独自のログイン名(OS のアカウントで照合できない環境用)
+    /// Remo Frost 独自のログイン名(OS のアカウントで照合できない環境用)
     pub local_user: String,
-    /// Remo Host 独自のパスワード(ハッシュ。remo-host set-password で設定)
+    /// Remo Frost 独自のパスワード(ハッシュ。remo-host set-password で設定)
     pub local_password: String,
     /// Windows: タスクトレイにアイコンを出す
     pub tray: bool,
@@ -86,7 +86,7 @@ pub fn load(home: &Path) -> Result<Config> {
 pub fn save(home: &Path, c: &Config) -> Result<()> {
     std::fs::create_dir_all(home)?;
     let body = format!(
-        "# Remo Host の設定\n# 変更後は Remo Host を再起動してください\n{}",
+        "# Remo Frost(Host) の設定\n# 変更後は Remo Frost を再起動してください\n{}",
         toml::to_string_pretty(c)?
     );
     std::fs::write(config_path(home), body)?;

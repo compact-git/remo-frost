@@ -66,7 +66,7 @@ impl Sessions {
 }
 
 /// OS のログインアカウントでパスワードを照合する。
-/// Remo Host 独自のパスワードが設定されていれば、そのログイン名でも入れる
+/// Remo Frost 独自のパスワードが設定されていれば、そのログイン名でも入れる
 pub fn verify(cfg: &crate::config::Config, user: &str, pass: &str) -> Result<bool, String> {
     if user.is_empty() || pass.is_empty() || user.len() > 256 || user.contains(['/', '\0']) {
         return Ok(false);

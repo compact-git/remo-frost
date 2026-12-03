@@ -1,14 +1,14 @@
 # Remo Frost
 
 ブラウザで接続先 PC の実機画面を操作するリモートデスクトップです。
-接続先(見られる側)に **Remo Host** を入れると、閲覧側はブラウザだけで使えます。
+接続先(見られる側)に **Remo Frost(Host)** を入れると、閲覧側はブラウザだけで使えます。
 
 ## いまできること
 
 | 項目 | 状態 |
 |---|---|
-| 接続先 | Windows 10 / 11(Home / Pro。画面サーバーは Remo Host に内蔵)、Linux(X11)+ x11vnc(実機画面 :0) |
-| ログイン | 接続先 PC のログインアカウント(Windows はローカルアカウント / Microsoft アカウント、Linux は PAM)。Remo Host 独自のパスワードも設定可 |
+| 接続先 | Windows 10 / 11(Home / Pro。画面サーバーは Remo Frost(Host) に内蔵)、Linux(X11)+ x11vnc(実機画面 :0) |
+| ログイン | 接続先 PC のログインアカウント(Windows はローカルアカウント / Microsoft アカウント、Linux は PAM)。Remo Frost(Host) 独自のパスワードも設定可 |
 | 画面・マウス・キーボード | ○ |
 | 複数モニター | ○ アプリ内タブ(メイン画面 / サブ画面 / すべて) |
 | 全画面 | ○(iPhone はホーム画面に追加して全画面) |
@@ -19,11 +19,11 @@
 | 証明書(自前の認証局) | ○ 自動作成、IP が変わったら自動で発行し直し |
 | 音声・ファイル転送、Linux での日本語コピペ | 今後対応 |
 | RDP(FreeRDP shadow / xrdp) | 今後対応 |
-| Mac 版 Remo Host | 試験中(画面と操作のみ。音声・日本語コピペは今後対応) |
+| Mac 版 Remo Frost(Host) | 試験中(画面と操作のみ。音声・日本語コピペは今後対応) |
 
 ## 配布物
 
-「Releases」に次のファイルを置いています(`release` ブランチにプッシュすると、その版が自動で公開されます)。Web アプリは Remo Host に埋め込まれています。
+「Releases」に次のファイルを置いています(`release` ブランチにプッシュすると、その版が自動で公開されます)。Web アプリは Remo Frost(Host) に埋め込まれています。
 
 - `remo-host-v<版>-windows-x64.zip` … Windows 10 / 11 用(中の exe をダブルクリック)
 - `remo-host-v<版>-macos-universal` … Mac 用(1 行コマンドで入れます)
@@ -39,7 +39,7 @@ Linux 版は glibc 2.28 以降(Debian 10 / Ubuntu 20.04 / Raspberry Pi OS buster
 1. `remo-host-v<版>-windows-x64.zip` を展開し、中の exe をダブルクリックし、「インストールしますか?」で「はい」を選びます
    - 「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」を選びます
 2. 管理者の確認で「はい」を選ぶと、Program Files に置かれ、ログオン時に自動で起動するよう登録されます
-3. ブラウザに接続用のアドレス(別名・PC名・IP)と QR コードが表示されます。あとで見るときはスタートメニューの「Remo Host の接続先」を開きます
+3. ブラウザに接続用のアドレス(別名・PC名・IP)と QR コードが表示されます。あとで見るときはスタートメニューの「Remo Frost(Host) の接続先」を開きます
 
 PIN や顔認証だけで使っていてパスワードがない場合は、管理者のコマンドプロンプトで次を実行し、ログイン名「remo」と設定したパスワードで入ります。
 
@@ -47,12 +47,12 @@ PIN や顔認証だけで使っていてパスワードがない場合は、管�
 "C:\Program Files\RemoHost\remo-host.exe" set-password
 ```
 
-タスクトレイの Remo Host のアイコンを押すと、次のことができます。
+タスクトレイの Remo Frost のアイコンを押すと、次のことができます。
 
 - 接続先のアドレスと QR コードを表示
 - Windows の起動時に自動で開始する / しない
 - タスクトレイにアイコンを表示する / しない(消したあとは、remo-host.exe をダブルクリックすると表示に戻せます)
-- Remo Host を停止
+- Remo Frost を停止
 - アンインストール
 
 Windows 版の注意:
@@ -73,7 +73,7 @@ Ubuntu / Debian / Raspberry Pi OS では、Releases にある `remo-host_<版>_a
 sudo apt install ./remo-host_<版>_arm64.deb
 ```
 
-Linux では、画面を出すサーバー(x11vnc など)を同じ PC 内だけで待ち受けるように起動しておきます(ログインの関門は Remo Host が受け持ちます)。
+Linux では、画面を出すサーバー(x11vnc など)を同じ PC 内だけで待ち受けるように起動しておきます(ログインの関門は Remo Frost(Host) が受け持ちます)。
 
 ```
 x11vnc -display :0 -localhost -nopw -forever -shared
@@ -106,7 +106,7 @@ curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/un
 |---|---|
 | `remo-host status` | 接続用アドレス(別名・PC名・IP)、いまの IP、画面サーバーの状態、QR コードを表示 |
 | `remo-host set-name <名前>` | 別名を付ける(同じ名前の機器が LAN 内にあれば知らせます) |
-| `remo-host set-password` / `clear-password` | Remo Host 独自のパスワードを設定 / 削除(ログイン名は remo) |
+| `remo-host set-password` / `clear-password` | Remo Frost(Host) 独自のパスワードを設定 / 削除(ログイン名は remo) |
 | `remo-host clear-name` | 別名を消す |
 | `remo-host install` / `uninstall` | 常駐サービスの登録 / 解除 |
 
@@ -122,7 +122,7 @@ curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/un
 
 ```
 cd web && npm ci && node build.mjs        # Web アプリ → web/dist
-cd ../host && cargo build --release       # Remo Host(web/dist を埋め込み)
+cd ../host && cargo build --release       # Remo Frost(Host)(web/dist を埋め込み)
 ```
 
 古い Linux でも動くように作る場合は `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`(arm64 は `aarch64-unknown-linux-gnu.2.28`)を使います。

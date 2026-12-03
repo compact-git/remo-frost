@@ -92,7 +92,7 @@ async fn info(State(app): S) -> Response {
     let cfg = &app.cfg;
     no_store(
         Json(json!({
-            "app": "Remo Host",
+            "app": "Remo Frost(Host)",
             "version": env!("CARGO_PKG_VERSION"),
             "pc": sys::pc_name(),
             "alias": cfg.alias,

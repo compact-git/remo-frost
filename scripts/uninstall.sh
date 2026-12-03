@@ -1,5 +1,5 @@
 #!/bin/sh
-# Remo Host のアンインストール(Linux / Mac)
+# Remo Frost(Host) のアンインストール(Linux / Mac)
 #   curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/uninstall.sh | sudo sh
 set -eu
 [ "$(id -u)" = "0" ] || { echo "エラー: コマンドの前に sudo を付けて実行してください" >&2; exit 1; }
@@ -10,7 +10,7 @@ fi
 if command -v dpkg >/dev/null 2>&1 && dpkg -s remo-host >/dev/null 2>&1; then
   apt-get remove -y remo-host || dpkg -r remo-host
 fi
-echo "Remo Host を削除しました。"
+echo "Remo Frost(Host) を削除しました。"
 echo "設定と証明書も消す場合は、次を実行してください:"
 if [ "$(uname -s)" = "Darwin" ]; then
   echo "  sudo rm -rf \"/Library/Application Support/RemoHost\""
