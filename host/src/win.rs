@@ -525,6 +525,7 @@ pub mod tray {
     pub const CMD_TRAY: u32 = 3;
     pub const CMD_STOP: u32 = 4;
     pub const CMD_UNINSTALL: u32 = 5;
+    pub const CMD_UPDATE: u32 = 6;
 
     const WM_TRAY: u32 = WM_APP + 1;
     static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -532,6 +533,35 @@ pub mod tray {
     static mut HANDLER: Option<fn(u32) -> After> = None;
     static mut AUTOSTART: Option<fn() -> bool> = None;
     static mut TIP: [u16; 128] = [0; 128];
+    static HWND_V: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    /// 新しい版の番号(メニューに出す)
+    static UPDATE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+    fn fill(dst: &mut [u16], text: &str) {
+        let w: Vec<u16> = text.encode_utf16().take(dst.len() - 1).collect();
+        dst.fill(0);
+        dst[..w.len()].copy_from_slice(&w);
+    }
+
+    /// 通知(バルーン)を出す。アイコンを出していないときは、次にメニューを開いたときに分かるようにだけする
+    pub fn notify(title: &str, text: &str) {
+        if let Some(v) = text.split_whitespace().next().filter(|v| v.starts_with('v')) {
+            *UPDATE.lock().unwrap() = v.to_string();
+        }
+        let h = HWND_V.load(Ordering::SeqCst);
+        if h == 0 {
+            return;
+        }
+        let hwnd = HWND(h as _);
+        let mut nid = data(hwnd);
+        nid.uFlags = NIF_INFO;
+        fill(&mut nid.szInfoTitle, title);
+        fill(&mut nid.szInfo, text);
+        nid.dwInfoFlags = NIIF_INFO;
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+        }
+    }
 
     pub fn active() -> bool {
         ACTIVE.load(Ordering::SeqCst)
@@ -590,6 +620,10 @@ pub mod tray {
             item(m, MF_STRING | MF_GRAYED, 0, &title);
             item(m, MF_SEPARATOR, 0, "");
             item(m, MF_STRING, CMD_OPEN, "接続先のアドレスと QR コードを表示");
+            let up = UPDATE.lock().unwrap().clone();
+            if !up.is_empty() {
+                item(m, MF_STRING, CMD_UPDATE, &format!("新しい版 {up} があります(ダウンロードページを開く)"));
+            }
             item(m, MF_SEPARATOR, 0, "");
             let auto = (*std::ptr::addr_of!(AUTOSTART)).map(|f| f()).unwrap_or(false);
             item(m, MF_STRING | if auto { MF_CHECKED } else { MF_UNCHECKED }, CMD_AUTOSTART, "Windows の起動時に自動で開始する");
@@ -682,13 +716,31 @@ pub mod tray {
                 return;
             };
             add(hwnd);
+            HWND_V.store(hwnd.0 as isize, Ordering::SeqCst);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            HWND_V.store(0, Ordering::SeqCst);
             ACTIVE.store(false, Ordering::SeqCst);
         });
+    }
+}
+
+/// 秘密のファイル(CA の鍵など)を、SYSTEM と Administrators だけが読めるようにする
+pub fn protect_file(path: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    let ok = std::process::Command::new("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"])
+        .creation_flags(0x0800_0000)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        tracing::warn!("{} の権限を絞れませんでした", path.display());
     }
 }
 

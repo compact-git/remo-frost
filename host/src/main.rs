@@ -3,6 +3,7 @@
 mod auth;
 mod sidech;
 mod transfer;
+mod update;
 #[cfg(target_os = "linux")]
 mod rdp;
 mod certs;
@@ -74,13 +75,51 @@ fn main() {
     }
 }
 
+/// ログファイル。2 MB を超えたら remo-host.old.log に回し(1 世代だけ残す)、新しく書き始める
+struct RotLog {
+    path: std::path::PathBuf,
+    file: std::fs::File,
+    size: u64,
+}
+
+impl RotLog {
+    const MAX: u64 = 2 * 1024 * 1024;
+    fn open(path: std::path::PathBuf) -> std::io::Result<Self> {
+        let mut size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if size > Self::MAX {
+            let _ = std::fs::rename(&path, path.with_extension("old.log"));
+            size = 0;
+        }
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        Ok(Self { path, file, size })
+    }
+}
+
+impl std::io::Write for RotLog {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.size + buf.len() as u64 > Self::MAX {
+            let _ = std::fs::rename(&self.path, self.path.with_extension("old.log"));
+            if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&self.path) {
+                self.file = f;
+                self.size = 0;
+            }
+        }
+        let n = self.file.write(buf)?;
+        self.size += n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
 fn run() -> Result<()> {
     let home = config::home_dir();
     std::fs::create_dir_all(&home).with_context(|| format!("{} を作れません(管理者権限が必要です)", home.display()))?;
     if cfg!(windows) {
         // Windows は画面のない常駐なので、ログはファイルへ
-        let f = std::fs::OpenOptions::new().create(true).append(true).open(home.join("remo-host.log"))?;
-        tracing_subscriber::fmt().with_target(false).with_ansi(false).with_writer(Mutex::new(f)).init();
+        let log = RotLog::open(home.join("remo-host.log"))?;
+        tracing_subscriber::fmt().with_target(false).with_ansi(false).with_writer(Mutex::new(log)).init();
         // 予期しない停止も記録する
         std::panic::set_hook(Box::new(|i| tracing::error!("異常終了: {i}")));
         tracing::info!("Remo Frost {} を起動しています", env!("CARGO_PKG_VERSION"));
@@ -149,6 +188,11 @@ fn run() -> Result<()> {
 
         #[cfg(windows)]
         tray_watch();
+        update::watch(|v| {
+            #[cfg(windows)]
+            win::tray::notify("Remo Frost の新しい版があります", &format!("v{v} が公開されています。タスクトレイのアイコンのメニューから、ダウンロードページを開けます。"));
+            let _ = v;
+        });
         tracing::info!("Remo Frost {} を起動しました(PC名: {})", env!("CARGO_PKG_VERSION"), sys::pc_name());
         for a in sys::addresses(&cfg) {
             tracing::info!("接続用アドレス({}): {}", a.label, a.url);
@@ -176,6 +220,9 @@ fn start_builtin_screen(cfg: &config::Config) -> Result<()> {
     #[cfg(windows)]
     {
         win::init_dpi();
+        if win::monitors().is_empty() {
+            tracing::warn!("モニターが見つかりません。モニターをつないでいない PC は、HDMI ダミープラグか仮想ディスプレイのドライバーを入れてください");
+        }
         return rfb::spawn(port, win::factory());
     }
     #[allow(unreachable_code)]
@@ -502,6 +549,10 @@ fn tray_command(cmd: u32) -> win::tray::After {
     use win::tray::*;
     let home = config::home_dir();
     match cmd {
+        CMD_UPDATE => {
+            win::open_url(update::PAGE);
+            After::Keep
+        }
         CMD_OPEN => {
             let port = config::load(&home).map(|c| c.http_port).unwrap_or(8480);
             win::open_url(&format!("http://localhost:{port}/"));

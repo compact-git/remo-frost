@@ -110,6 +110,7 @@ async fn info(State(app): S) -> Response {
             "addresses": sys::addresses(cfg),
             "setup": sys::setup_url(cfg),
             "https_port": cfg.https_port,
+            "update": crate::update::newer(),
         }))
         .into_response(),
     )

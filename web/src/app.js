@@ -432,6 +432,7 @@ function openInfo() {
     ['使える機能', rdpSeparate() ? '画面・マウス・キーボード(RDP の別セッションでは、コピペと音声は今後対応)' : `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
     ['音声', auxCaps.audio ? '使えます(メニューの「音声」)' : (auxCaps.note || '使えません')],
     ['ファイル転送', 'メニューの「ファイル」'],
+    ...(info.update ? [['新しい版', `v${info.update} が公開されています(接続先の Remo Frost を入れ替えてください)`]] : []),
   ];
   $('infoList').innerHTML = '';
   for (const [k, v] of rows) {

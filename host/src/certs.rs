@@ -30,6 +30,8 @@ fn write_private(path: &Path, body: &str) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
+    #[cfg(windows)]
+    crate::win::protect_file(path);
     Ok(())
 }
 
@@ -40,6 +42,9 @@ impl Ca {
         if cp.exists() && kp.exists() {
             let cert_pem = std::fs::read_to_string(&cp)?;
             let key_pem = std::fs::read_to_string(&kp)?;
+            // 以前の版で作った鍵も、誰でも読める状態なら絞る
+            #[cfg(windows)]
+            crate::win::protect_file(&kp);
             let der = pem_to_der(&cert_pem).context("Remo CA の証明書を読めません")?;
             return Ok(Self { cert_pem, cert_der: der, key_pem });
         }
