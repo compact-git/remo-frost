@@ -2,6 +2,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod auth;
 mod sidech;
+mod transfer;
 mod certs;
 mod config;
 mod rfb;
@@ -89,7 +90,14 @@ fn run() -> Result<()> {
     start_builtin_screen(&cfg)?;
     let ca = certs::Ca::load_or_create(&home)?;
     let resolver = certs::Resolver::new(&ca, &cfg.alias)?;
-    let app = Arc::new(server::App { cfg: cfg.clone(), sessions: auth::Sessions::new(), ca, resolver: resolver.clone() });
+    let app = Arc::new(server::App {
+        cfg: cfg.clone(),
+        sessions: auth::Sessions::new(),
+        ca,
+        resolver: resolver.clone(),
+        xfer: Mutex::new((cfg.transfer_dir.clone(), cfg.transfer_limit_mb)),
+        home: home.clone(),
+    });
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {

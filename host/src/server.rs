@@ -28,6 +28,9 @@ pub struct App {
     pub sessions: Sessions,
     pub ca: Ca,
     pub resolver: Arc<Resolver>,
+    /// ファイル転送の保存先(空なら既定)と1ファイルの上限(MB)。画面から変えられる
+    pub xfer: std::sync::Mutex<(String, u64)>,
+    pub home: std::path::PathBuf,
 }
 type S = State<Arc<App>>;
 
@@ -69,6 +72,10 @@ pub fn https_router(app: Arc<App>) -> Router {
         .route("/api/monitors", get(monitors))
         .route("/ws/vnc", get(ws_vnc))
         .route("/ws/aux", get(ws_aux))
+        .route("/api/files", get(files_list))
+        .route("/api/files/settings", post(files_settings))
+        .route("/api/files/upload", post(files_upload))
+        .route("/api/files/get", get(files_get))
         .route("/remo-ca.crt", get(ca_der))
         .route("/remo-ca.pem", get(ca_pem))
         .route("/remo-ca.mobileconfig", get(ca_profile))
@@ -448,4 +455,144 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
         f.store(false, Ordering::SeqCst);
     }
     Ok(())
+}
+
+/* ---------------- ファイル転送 ---------------- */
+
+fn xfer_dest(app: &App) -> (crate::transfer::Dest, u64) {
+    let (dir, limit) = app.xfer.lock().unwrap().clone();
+    (crate::transfer::dest(&dir), limit)
+}
+
+async fn files_list(State(app): S, h: HeaderMap) -> Response {
+    if current_user(&app, &h).is_none() {
+        return err(StatusCode::UNAUTHORIZED, "ログインしてください");
+    }
+    let custom = !app.xfer.lock().unwrap().0.is_empty();
+    let (d, limit) = xfer_dest(&app);
+    let dir = d.dir.clone();
+    let files = tokio::task::spawn_blocking(move || crate::transfer::list(&dir)).await.unwrap_or_default();
+    no_store(Json(json!({ "ok": true, "dir": d.dir.display().to_string(), "custom": custom, "limit_mb": limit, "files": files })).into_response())
+}
+
+#[derive(Deserialize)]
+struct XferSettings {
+    dir: String,
+    limit_mb: u64,
+}
+
+async fn files_settings(State(app): S, h: HeaderMap, Json(b): Json<XferSettings>) -> Response {
+    if !same_origin(&h) {
+        return err(StatusCode::FORBIDDEN, "不正なアクセスです");
+    }
+    let Some(user) = current_user(&app, &h) else { return err(StatusCode::UNAUTHORIZED, "ログインしてください") };
+    let dir = b.dir.trim().to_string();
+    if !dir.is_empty() && !std::path::Path::new(&dir).is_absolute() {
+        return err(StatusCode::BAD_REQUEST, "保存先はフルパスで入力してください(例: C:\\Users\\名前\\Desktop)");
+    }
+    let limit = b.limit_mb.clamp(1, 1024 * 1024);
+    let d = crate::transfer::dest(&dir);
+    if let Err(e) = crate::transfer::prepare(&d) {
+        return err(StatusCode::BAD_REQUEST, &format!("そのフォルダは使えません: {e}"));
+    }
+    *app.xfer.lock().unwrap() = (dir.clone(), limit);
+    // 設定ファイルにも残す(次の起動でも同じにする)
+    if let Ok(mut c) = crate::config::load(&app.home) {
+        c.transfer_dir = dir;
+        c.transfer_limit_mb = limit;
+        if let Err(e) = crate::config::save(&app.home, &c) {
+            tracing::warn!("設定を保存できません: {e}");
+        }
+    }
+    tracing::info!("ファイルの保存先を変更: {user} → {}(上限 {limit} MB)", d.dir.display());
+    no_store(Json(json!({ "ok": true })).into_response())
+}
+
+#[derive(Deserialize)]
+struct NameQ {
+    name: String,
+}
+
+async fn files_upload(State(app): S, h: HeaderMap, Query(q): Query<NameQ>, body: Body) -> Response {
+    if !same_origin(&h) {
+        return err(StatusCode::FORBIDDEN, "不正なアクセスです");
+    }
+    let Some(user) = current_user(&app, &h) else { return err(StatusCode::UNAUTHORIZED, "ログインしてください") };
+    let Some(name) = crate::transfer::clean_name(&q.name) else { return err(StatusCode::BAD_REQUEST, "ファイル名が正しくありません") };
+    let (d, limit_mb) = xfer_dest(&app);
+    let limit = limit_mb.saturating_mul(1024 * 1024);
+    let declared = h.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > limit) {
+        return err(StatusCode::PAYLOAD_TOO_LARGE, &format!("1ファイル {limit_mb} MB までです"));
+    }
+    if let Err(e) = crate::transfer::prepare(&d) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, &format!("保存先のフォルダを作れません: {e}"));
+    }
+    let part = d.dir.join(format!(".{}.{}{}", name, std::process::id(), crate::transfer::PART));
+    let r: Result<u64, (StatusCode, String)> = async {
+        let mut f = tokio::fs::File::create(&part).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("保存できません: {e}")))?;
+        let mut stream = body.into_data_stream();
+        let mut n = 0u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| (StatusCode::BAD_REQUEST, "送信が途中で止まりました".to_string()))?;
+            n += chunk.len() as u64;
+            if n > limit {
+                return Err((StatusCode::PAYLOAD_TOO_LARGE, format!("1ファイル {limit_mb} MB までです")));
+            }
+            f.write_all(&chunk).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("保存できません(空き容量を確認してください): {e}")))?;
+        }
+        f.flush().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("保存できません: {e}")))?;
+        Ok(n)
+    }
+    .await;
+    match r {
+        Ok(n) => {
+            let fin = crate::transfer::unique(&d.dir, &name);
+            if let Err(e) = tokio::fs::rename(&part, &fin).await {
+                let _ = tokio::fs::remove_file(&part).await;
+                return err(StatusCode::INTERNAL_SERVER_ERROR, &format!("保存できません: {e}"));
+            }
+            crate::transfer::give(&d, &fin);
+            let saved = fin.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or(name);
+            tracing::info!("ファイル受信: {user} → {}({n} バイト)", fin.display());
+            no_store(Json(json!({ "ok": true, "name": saved, "dir": d.dir.display().to_string() })).into_response())
+        }
+        Err((code, msg)) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            err(code, &msg)
+        }
+    }
+}
+
+async fn files_get(State(app): S, h: HeaderMap, Query(q): Query<NameQ>) -> Response {
+    let Some(user) = current_user(&app, &h) else { return err(StatusCode::UNAUTHORIZED, "ログインしてください") };
+    // 保存先フォルダの直下にあるファイルだけを出す
+    let Some(name) = crate::transfer::clean_name(&q.name).filter(|n| *n == q.name) else { return err(StatusCode::BAD_REQUEST, "ファイル名が正しくありません") };
+    let (d, _) = xfer_dest(&app);
+    let path = d.dir.join(&name);
+    let Ok(f) = tokio::fs::File::open(&path).await else { return err(StatusCode::NOT_FOUND, "ファイルが見つかりません") };
+    let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
+    tracing::info!("ファイル送信: {} → {user}", path.display());
+    let stream = futures_util::stream::unfold(Some(f), |f| async move {
+        let mut f = f?;
+        let mut buf = vec![0u8; 256 * 1024];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<_, std::io::Error>(bytes::Bytes::from(buf)), Some(f)))
+            }
+            Err(e) => Some((Err(e), None)),
+        }
+    });
+    let enc: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
+    let mut r = Response::new(Body::from_stream(stream));
+    let hd = r.headers_mut();
+    hd.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    hd.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{enc}")) {
+        hd.insert(header::CONTENT_DISPOSITION, v);
+    }
+    no_store(r)
 }

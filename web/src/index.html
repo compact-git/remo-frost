@@ -74,6 +74,7 @@
         <span id="touchLabel">直接</span></button>
       <button data-act="zoom" title="拡大縮小" id="zoomBtn"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/></svg><span>拡大縮小</span></button>
       <button data-act="audio" title="音声" id="audioBtn"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span id="audioLabel">音声</span></button>
+      <button data-act="files" title="ファイル"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16v-6M9 12.5l3-3 3 3"/></svg><span>ファイル</span></button>
       <button data-act="clipboard" title="コピペ"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/></svg><span>コピペ</span></button>
       <button data-act="info" title="情報"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span>情報</span></button>
       <button data-act="disconnect" class="danger" title="切断"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/></svg><span>切断</span></button>
@@ -112,6 +113,25 @@
       <label>接続先でコピーした内容<textarea id="clipIn" rows="3" readonly></textarea></label>
       <div class="row"><button class="ghost" id="clipCopy">この端末にコピー</button></div>
       <p class="hint" id="clipNote"></p>
+    </div>
+    <div id="panelFile" class="panel-body hidden">
+      <div class="drop" id="fileDrop">
+        <button class="primary" id="filePick">ファイルを選んで送る</button>
+        <span class="hint">パソコンなら、ここか画面にドロップしても送れます</span>
+        <input type="file" id="fileInput" multiple hidden>
+      </div>
+      <div id="xferList" class="xfers"></div>
+      <div class="files-head"><span>接続先の保存フォルダ</span><button class="ghost small" id="fileReload">更新</button></div>
+      <p class="hint path" id="fileDir"></p>
+      <ul id="fileList" class="files"></ul>
+      <details class="opts">
+        <summary>保存先と上限を変える</summary>
+        <label>保存先フォルダ(フルパス)<input id="xferDir" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="空欄で既定(ダウンロードの中の Remo)"></label>
+        <div class="setting"><span>1ファイルの上限</span>
+          <div class="seg" id="xferLimit"><button data-v="512">512MB</button><button data-v="2048">2GB</button><button data-v="10240">10GB</button><button data-v="102400">100GB</button></div>
+        </div>
+        <div class="row"><button class="primary" id="xferSave">この設定にする</button></div>
+      </details>
     </div>
     <div id="panelInfo" class="panel-body hidden">
       <dl id="infoList"></dl>

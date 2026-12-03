@@ -179,3 +179,29 @@ dd { margin: 0; word-break: break-all; }
 .seg { display: flex; gap: 4px; }
 .seg button { padding: 6px 10px; border-radius: 9px; font-size: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .seg button.on { background: var(--ice); color: #04131f; font-weight: 700; }
+
+/* ファイル転送 */
+.drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px; border: 1.5px dashed var(--line); border-radius: 14px; text-align: center; }
+.drop.over { border-color: var(--ice); background: rgba(143, 220, 255, .1); }
+.xfers { display: flex; flex-direction: column; gap: 8px; }
+.xfer { padding: 8px 10px; border-radius: 12px; background: rgba(0, 0, 0, .25); border: 1px solid var(--line); font-size: 13px; }
+.xfer-top { display: flex; align-items: center; gap: 8px; }
+.xfer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.xfer .bar { height: 6px; margin: 6px 0 4px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.xfer .bar i { display: block; height: 100%; width: 0; background: var(--ice); transition: width .3s; }
+.xfer-info { font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
+.xfer.ok .bar i { background: #7be3a6; }
+.xfer.err .xfer-info { color: #ff9b9b; opacity: 1; }
+.xfer.err .bar i, .xfer.canceled .bar i { background: #888; }
+.files-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 14px; }
+button.small { padding: 4px 10px; font-size: 12px; }
+.hint.path { margin: -4px 0 0; word-break: break-all; }
+.files { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; border-radius: 12px; border: 1px solid var(--line); }
+.files li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.files li:last-child { border-bottom: 0; }
+.files li.empty { opacity: .6; justify-content: center; }
+.files a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ice); text-decoration: none; }
+.files .meta { flex: none; opacity: .7; font-size: 12px; font-variant-numeric: tabular-nums; }
+details.opts { border-top: 1px solid var(--line); padding-top: 8px; }
+details.opts summary { cursor: pointer; font-size: 13px; opacity: .85; }
+details.opts[open] { display: flex; flex-direction: column; gap: 10px; }

@@ -1,6 +1,6 @@
 {
   "name": "remo-frost-web",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "author": "compact",
   "license": "MIT",
   "dependencies": {

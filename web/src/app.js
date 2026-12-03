@@ -309,7 +309,7 @@ bar.addEventListener('pointerdown', hideToolbarSoon);
 bar.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, audio: toggleAudio, clipboard, info: openInfo, disconnect, hide: hideToolbar, pin: () => setPin(!pinned) })[b.dataset.act]();
+  ({ fullscreen, keyboard, keys, touch: toggleTouch, zoom: toggleZoom, audio: toggleAudio, files: openFiles, clipboard, info: openInfo, disconnect, hide: hideToolbar, pin: () => setPin(!pinned) })[b.dataset.act]();
 });
 
 async function fullscreen() {
@@ -343,6 +343,7 @@ function openPanel(kind, title) {
   $('panelTitle').textContent = title;
   show($('panelClip'), kind === 'clip');
   show($('panelInfo'), kind === 'info');
+  show($('panelFile'), kind === 'file');
   show($('panel'));
   showToolbar();
 }
@@ -379,7 +380,8 @@ function openInfo() {
     ['モニター数', String((sess.monitors || []).length || 1)],
     ['使える機能', `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
     ['音声', auxCaps.audio ? '使えます(メニューの「音声」)' : (auxCaps.note || '使えません')],
-    ['今後対応', 'ファイル転送・RDP'],
+    ['ファイル転送', 'メニューの「ファイル」'],
+    ['今後対応', 'RDP'],
   ];
   $('infoList').innerHTML = '';
   for (const [k, v] of rows) {
@@ -682,6 +684,160 @@ function stopAudio(send) {
   audio = null;
   updateAudioBtn();
 }
+
+/* ---------- ファイル転送 ---------- */
+let xferLimitMb = 2048;
+const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+const fmtLimit = (mb) => mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
+const fmtTime = (s) => { const d = new Date(s * 1000); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function openFiles() {
+  openPanel('file', 'ファイル');
+  loadFiles();
+}
+async function loadFiles() {
+  try {
+    const r = await fetch('/api/files', { cache: 'no-store' });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    xferLimitMb = j.limit_mb;
+    $('fileDir').textContent = `${j.dir}(1ファイル ${fmtLimit(j.limit_mb)} まで)`;
+    if (document.activeElement !== $('xferDir')) $('xferDir').value = j.custom ? j.dir : '';
+    markLimit(j.limit_mb);
+    const ul = $('fileList');
+    ul.innerHTML = '';
+    if (!j.files.length) {
+      const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'まだファイルはありません';
+      ul.append(li);
+    }
+    for (const f of j.files) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = `/api/files/get?name=${encodeURIComponent(f.name)}`;
+      a.download = f.name;
+      a.textContent = f.name;
+      a.title = 'この端末に保存';
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = `${fmtSize(f.size)}・${fmtTime(f.mtime)}`;
+      li.append(a, meta);
+      ul.append(li);
+    }
+  } catch (e) {
+    $('fileDir').textContent = `一覧を読み込めません(${e.message || e})`;
+  }
+}
+function markLimit(v) {
+  for (const b of $('xferLimit').children) b.classList.toggle('on', Number(b.dataset.v) === Number(v));
+}
+$('xferLimit').onclick = (e) => { const b = e.target.closest('button'); if (b) markLimit(b.dataset.v); };
+$('xferSave').onclick = async () => {
+  const on = $('xferLimit').querySelector('.on');
+  const body = { dir: $('xferDir').value.trim(), limit_mb: Number(on?.dataset.v || xferLimitMb) };
+  try {
+    const r = await fetch('/api/files/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    toast('保存先と上限を変更しました');
+    $('xferDir').blur();
+    loadFiles();
+  } catch (e) { toast(e.message || '変更できませんでした'); }
+};
+$('fileReload').onclick = loadFiles;
+$('filePick').onclick = () => $('fileInput').click();
+$('fileInput').onchange = () => { sendFiles([...$('fileInput').files]); $('fileInput').value = ''; };
+
+// 送る順番待ち(1つずつ送る)
+const queue = [];
+let sending = false;
+function sendFiles(list) {
+  if (!list.length) return;
+  for (const f of list) {
+    if (f.size > xferLimitMb * 1048576) { toast(`${f.name} は大きすぎます(1ファイル ${fmtLimit(xferLimitMb)} まで)`); continue; }
+    queue.push(addXferRow(f));
+  }
+  if ($('panelFile').classList.contains('hidden') || $('panel').classList.contains('hidden')) openFiles();
+  pump();
+}
+function addXferRow(file) {
+  const row = document.createElement('div');
+  row.className = 'xfer';
+  row.innerHTML = '<div class="xfer-top"><span class="xfer-name"></span><button class="x" aria-label="取り消し" title="取り消し">×</button></div><div class="bar"><i></i></div><div class="xfer-info">待っています</div>';
+  row.querySelector('.xfer-name').textContent = file.name;
+  $('xferList').prepend(row);
+  const job = { file, row, xhr: null, canceled: false };
+  row.querySelector('.x').onclick = () => {
+    if (job.done) { row.remove(); return; }
+    job.canceled = true;
+    job.xhr?.abort();
+    setRow(job, 'canceled', '取り消しました');
+  };
+  return job;
+}
+function setRow(job, state, text, pct) {
+  job.row.className = `xfer ${state}`;
+  job.row.querySelector('.xfer-info').textContent = text;
+  if (pct != null) job.row.querySelector('.bar i').style.width = `${pct}%`;
+  if (state !== 'run') { job.done = true; job.row.querySelector('.x').title = '一覧から消す'; }
+}
+async function pump() {
+  if (sending) return;
+  sending = true;
+  while (queue.length) {
+    const job = queue.shift();
+    if (job.canceled) continue;
+    await upload(job);
+    loadFiles();
+  }
+  sending = false;
+}
+function upload(job) {
+  return new Promise((done) => {
+    const xhr = new XMLHttpRequest();
+    job.xhr = xhr;
+    const t0 = performance.now();
+    let lastT = t0, lastB = 0, speed = 0;
+    setRow(job, 'run', '送っています…', 0);
+    xhr.upload.onprogress = (e) => {
+      const now = performance.now();
+      if (now - lastT > 400) {
+        const inst = (e.loaded - lastB) / ((now - lastT) / 1000);
+        speed = speed ? speed * 0.6 + inst * 0.4 : inst;
+        lastT = now; lastB = e.loaded;
+      }
+      const total = e.total || job.file.size;
+      const pct = total ? (e.loaded / total) * 100 : 0;
+      const left = speed > 0 ? Math.max(0, (total - e.loaded) / speed) : 0;
+      const eta = left >= 60 ? `残り約${Math.ceil(left / 60)}分` : left > 0 ? `残り約${Math.ceil(left)}秒` : '';
+      setRow(job, 'run', `${fmtSize(e.loaded)} / ${fmtSize(total)}・${speed ? fmtSize(speed) + '/秒' : ''}${eta ? '・' + eta : ''}`, pct);
+    };
+    xhr.onload = () => {
+      let j = {};
+      try { j = JSON.parse(xhr.responseText); } catch { /* 無視 */ }
+      if (xhr.status === 200 && j.ok) {
+        const sec = (performance.now() - t0) / 1000;
+        setRow(job, 'ok', `送りました(${fmtSize(job.file.size)}・${sec < 1 ? '1秒未満' : Math.round(sec) + '秒'})→ ${j.name}`, 100);
+        toast(`${j.name} を接続先に保存しました`);
+      } else setRow(job, 'err', j.error || `送れませんでした(${xhr.status})`);
+      done();
+    };
+    xhr.onerror = () => { setRow(job, 'err', '送れませんでした(接続が切れました)'); done(); };
+    xhr.onabort = () => { setRow(job, 'canceled', '取り消しました'); done(); };
+    xhr.open('POST', `/api/files/upload?name=${encodeURIComponent(job.file.name)}`);
+    xhr.send(job.file);
+  });
+}
+// 画面やパネルにファイルをドロップしても送れる
+for (const el of [$('session')]) {
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); $('fileDrop').classList.add('over'); } });
+  el.addEventListener('dragleave', () => $('fileDrop').classList.remove('over'));
+  el.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    $('fileDrop').classList.remove('over');
+    sendFiles([...e.dataTransfer.files]);
+  });
+}
+window.addEventListener('beforeunload', (e) => { if (sending) { e.preventDefault(); e.returnValue = ''; } });
 
 applyTouch();
 boot();

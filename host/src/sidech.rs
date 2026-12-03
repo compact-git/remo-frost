@@ -46,6 +46,9 @@ pub fn audio_start(cfg: &Config) -> Option<Audio> {
 
 /* ---------------- Linux ---------------- */
 #[cfg(target_os = "linux")]
+pub use imp::desktop_user;
+
+#[cfg(target_os = "linux")]
 mod imp {
     use super::*;
     use std::io::{Read, Write};
