@@ -181,12 +181,30 @@ class RemoService : Service() {
 
     /* ---------------- 見る側からの操作 ---------------- */
 
+    /** 文字として入れるキーなら、その文字(Unicode)。そうでなければ -1 */
+    private fun printable(sym: Int): Int = when {
+        sym in 0x20..0x7e || sym in 0xa0..0xff -> sym
+        sym and 0xff000000.toInt() == 0x01000000 -> sym and 0x00ffffff
+        else -> -1
+    }
+
     private fun eventLoop() {
+        // 続けて届いた文字(日本語の変換結果など)は、まとめて1回で入れる
+        val text = StringBuilder()
+        fun flush() {
+            if (text.isEmpty()) return
+            val t = text.toString()
+            text.setLength(0)
+            val a = RemoAccessibility.instance ?: return
+            main.post { a.insert(t) }
+        }
         while (alive) {
-            val ev = Native.nextEvent(500) ?: continue
+            val ev = Native.nextEvent(if (text.isEmpty()) 500 else 60)
+            if (ev == null) { flush(); continue }
             val a11y = RemoAccessibility.instance
             when (ev[0]) {
                 'p' -> {
+                    flush()
                     val f = ev.split(' ')
                     if (f.size == 4 && a11y != null) {
                         val x = f[1].toFloat() / scale
@@ -197,20 +215,27 @@ class RemoService : Service() {
                 }
                 'k' -> {
                     val f = ev.split(' ')
-                    if (f.size == 3 && a11y != null) {
+                    if (f.size == 3) {
                         val sym = f[1].toLong().toInt()
                         val down = f[2] == "1"
-                        main.post { a11y.key(sym, down) }
+                        val cp = printable(sym)
+                        if (cp > 0) {
+                            if (down) text.appendCodePoint(cp)
+                        } else {
+                            flush()
+                            if (a11y != null) main.post { a11y.key(sym, down) }
+                        }
                     }
                 }
                 'c' -> {
+                    flush()
                     val t = if (ev.length > 2) ev.substring(2) else ""
                     main.post {
                         clipFromViewer = t
                         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Remo Frost", t))
                     }
                 }
-                'r' -> if (a11y != null) main.post { a11y.releaseAll() }
+                'r' -> { flush(); if (a11y != null) main.post { a11y.releaseAll() } }
             }
         }
     }

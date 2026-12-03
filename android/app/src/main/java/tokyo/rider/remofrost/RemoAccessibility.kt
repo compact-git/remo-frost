@@ -22,12 +22,17 @@ class RemoAccessibility : AccessibilityService() {
         const val KEY_HOME = 0x1008FF18
         const val KEY_RECENTS = 0x1008FF7F
         const val KEY_NOTIFICATIONS = 0x1008FF90
-        const val KEY_LOCK = 0x1008FF2D
     }
 
-    private val points = ArrayList<FloatArray>()
-    private var downAt = 0L
     private var lastMask = 0
+
+    // 指の動きを、離すのを待たずにその場で端末に伝える(続きのある線をつなげていく)
+    private class Seg(val x: Float, val y: Float, val end: Boolean)
+    private val queue = ArrayDeque<Seg>()
+    private var stroke: GestureDescription.StrokeDescription? = null
+    private var at = floatArrayOf(0f, 0f)
+    private var busy = false
+    private var lastSent = 0L
 
     override fun onServiceConnected() {
         instance = this
@@ -42,60 +47,87 @@ class RemoAccessibility : AccessibilityService() {
     override fun onInterrupt() {}
 
     /** 見る側のマウス(x, y は端末の画面の座標) */
-    fun pointer(x: Float, y: Float, mask: Int) {
+    fun pointer(x0: Float, y0: Float, mask: Int) {
+        val x = x0.coerceAtLeast(0f)
+        val y = y0.coerceAtLeast(0f)
         val left = mask and 1 != 0
         val wasLeft = lastMask and 1 != 0
         when {
-            left && !wasLeft -> {
-                points.clear()
-                points.add(floatArrayOf(x, y))
-                downAt = SystemClock.uptimeMillis()
-            }
+            left && !wasLeft -> { queue.clear(); stroke = null; busy = false; begin(x, y) }
             left && wasLeft -> {
-                val p = points.last()
-                if (Math.hypot((x - p[0]).toDouble(), (y - p[1]).toDouble()) > 3 && points.size < 400) {
-                    points.add(floatArrayOf(x, y))
-                }
+                // まだ送っていない動きは、最新の位置だけにまとめる
+                val last = queue.lastOrNull()
+                if (last != null && !last.end) queue.removeLast()
+                queue.addLast(Seg(x, y, false))
+                pump()
             }
-            !left && wasLeft -> {
-                points.add(floatArrayOf(x, y))
-                val ms = (SystemClock.uptimeMillis() - downAt).coerceIn(1, 59_000)
-                stroke(points, ms)
-                points.clear()
-            }
+            !left && wasLeft -> { queue.addLast(Seg(x, y, true)); pump() }
         }
+        val idle = stroke == null && !busy
         // 右ボタン = 戻る、中ボタン = ホーム
         if (mask and 4 != 0 && lastMask and 4 == 0) performGlobalAction(GLOBAL_ACTION_BACK)
         if (mask and 2 != 0 && lastMask and 2 == 0) performGlobalAction(GLOBAL_ACTION_HOME)
         // ホイール = 上下にスクロール(指で反対向きになぞる)
-        if (mask and 8 != 0 && lastMask and 8 == 0) swipe(x, y, x, y + 400f, 180)
-        if (mask and 16 != 0 && lastMask and 16 == 0) swipe(x, y, x, y - 400f, 180)
+        if (idle && mask and 8 != 0 && lastMask and 8 == 0) swipe(x, y, x, y + 350f)
+        if (idle && mask and 16 != 0 && lastMask and 16 == 0) swipe(x, y, x, (y - 350f).coerceAtLeast(0f))
         lastMask = mask
     }
 
-    private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
-        stroke(listOf(floatArrayOf(x1, y1), floatArrayOf(x2, y2.coerceAtLeast(0f))), ms)
+    private fun line(x1: Float, y1: Float, x2: Float, y2: Float): Path {
+        val p = Path()
+        p.moveTo(x1, y1)
+        // 長さ 0 の線は受け付けない端末があるので、ほんの少しだけ動かす
+        if (x1 == x2 && y1 == y2) p.lineTo(x2 + 0.5f, y2) else p.lineTo(x2, y2)
+        return p
     }
 
-    private fun stroke(pts: List<FloatArray>, ms: Long) {
-        if (pts.isEmpty()) return
-        val path = Path()
-        path.moveTo(pts[0][0].coerceAtLeast(0f), pts[0][1].coerceAtLeast(0f))
-        // 動かなかったタップでも、ごく短い線にする(長さ 0 の線は無視される端末がある)
-        if (pts.size == 1 || pts.all { it[0] == pts[0][0] && it[1] == pts[0][1] }) {
-            path.lineTo(pts[0][0].coerceAtLeast(0f) + 0.5f, pts[0][1].coerceAtLeast(0f))
-        } else {
-            for (i in 1 until pts.size) path.lineTo(pts[i][0].coerceAtLeast(0f), pts[i][1].coerceAtLeast(0f))
+    private fun begin(x: Float, y: Float) {
+        val s = GestureDescription.StrokeDescription(line(x, y, x, y), 0, 30, true)
+        send(s, floatArrayOf(x + 0.5f, y))
+    }
+
+    private fun pump() {
+        if (busy) return
+        val cur = stroke ?: return
+        val seg = queue.removeFirstOrNull() ?: return
+        val now = SystemClock.uptimeMillis()
+        val ms = if (seg.end) 40L else (now - lastSent).coerceIn(16, 120)
+        val next = try {
+            cur.continueStroke(line(at[0], at[1], seg.x, seg.y), 0, ms, !seg.end)
+        } catch (_: Exception) {
+            stroke = null; queue.clear(); return
         }
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
-        dispatchGesture(g, null, null)
+        val end = if (at[0] == seg.x && at[1] == seg.y) floatArrayOf(seg.x + 0.5f, seg.y) else floatArrayOf(seg.x, seg.y)
+        if (seg.end) stroke = null
+        send(next, end)
+    }
+
+    private fun send(s: GestureDescription.StrokeDescription, end: FloatArray) {
+        busy = true
+        lastSent = SystemClock.uptimeMillis()
+        val ok = dispatchGesture(GestureDescription.Builder().addStroke(s).build(), object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) {
+                busy = false
+                pump()
+            }
+            override fun onCancelled(g: GestureDescription?) {
+                busy = false
+                stroke = null
+                queue.clear()
+            }
+        }, null)
+        if (!ok) { busy = false; stroke = null; queue.clear(); return }
+        at = end
+        if (s.willContinue()) stroke = s
+    }
+
+    private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) {
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(line(x1, y1, x2, y2), 0, 180)).build(), null, null)
     }
 
     fun releaseAll() {
-        if (lastMask and 1 != 0 && points.isNotEmpty()) {
-            stroke(points, (SystemClock.uptimeMillis() - downAt).coerceIn(1, 59_000))
-        }
-        points.clear()
+        if (stroke != null || busy) queue.addLast(Seg(at[0], at[1], true))
+        pump()
         lastMask = 0
     }
 
@@ -107,7 +139,6 @@ class RemoAccessibility : AccessibilityService() {
             KEY_HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
             KEY_RECENTS -> performGlobalAction(GLOBAL_ACTION_RECENTS)
             KEY_NOTIFICATIONS -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
-            KEY_LOCK -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             0xff08 -> backspace()
             0xffff -> deleteForward()
             0xff0d, 0xff8d -> enter()

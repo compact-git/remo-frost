@@ -175,7 +175,10 @@ let connectTimer;
 function onConnect() {
   clearTimeout(connectTimer);
   everConnected = true;
+  lastFb = '';
   applyAndroid();
+  // マウスの形が送られてこない接続先(Android・RDP)では、位置が分かるよう点を出す
+  if (isAndroid() || mode === 'rdp') rfb.showDotCursor = true;
   retries = 0;
   view('session');
   buildTabs();
@@ -315,8 +318,9 @@ let lastFb = '';
 setInterval(() => {
   if (!rfb) return;
   const k = `${rfb._fbWidth}x${rfb._fbHeight}`;
-  if (k !== lastFb) { lastFb = k; layout(); }
-}, 1000);
+  // 画面の大きさが変わった(端末を回した、解像度を変えた)ときは、全体表示に戻す
+  if (k !== lastFb) { const first = !lastFb; lastFb = k; if (!first) resetView(); layout(); }
+}, 300);
 
 /* ---------- ツールバー ---------- */
 const bar = $('toolbar');
@@ -479,7 +483,7 @@ document.querySelectorAll('[data-mod]').forEach((b) => {
   };
 });
 // Android の端末を見ているときのボタン(戻る・ホームなど)
-const ANDROID_KEYS = [['戻る', 0x1008ff26], ['ホーム', 0x1008ff18], ['履歴', 0x1008ff7f], ['通知', 0x1008ff90], ['画面ロック', 0x1008ff2d]];
+const ANDROID_KEYS = [['戻る', 0x1008ff26], ['ホーム', 0x1008ff18], ['履歴', 0x1008ff7f], ['通知', 0x1008ff90]];
 for (const [label, sym] of ANDROID_KEYS) {
   const b = document.createElement('button');
   b.textContent = label;
@@ -515,8 +519,20 @@ function sendText(text) {
   }
   releaseMods();
 }
-kbd.addEventListener('compositionstart', () => { composing = true; });
-kbd.addEventListener('compositionend', (e) => { composing = false; if (e.data) sendText(e.data); kbd.value = ''; });
+kbd.addEventListener('compositionstart', () => { composing = true; kbd.classList.add('ime'); });
+kbd.addEventListener('compositionend', (e) => { composing = false; kbd.classList.remove('ime'); if (e.data) sendText(e.data); kbd.value = ''; });
+kbd.addEventListener('blur', () => kbd.classList.remove('ime'));
+// PC で日本語入力(IME)を使うと、画面の上では変換できないので、入力欄に切り替える
+document.addEventListener('keydown', (e) => {
+  if ($('session').classList.contains('hidden') || document.activeElement === kbd) return;
+  const a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
+  if (['Process', 'Zenkaku', 'Hankaku', 'KanjiMode', 'Romaji', 'HiraganaKatakana'].includes(e.key) || e.keyCode === 229) {
+    kbd.value = '';
+    kbd.focus();
+    toast('日本語入力に切り替えました(画面をクリックすると元に戻ります)');
+  }
+}, true);
 kbd.addEventListener('beforeinput', (e) => {
   if (composing) return;
   if (e.inputType === 'deleteContentBackward') { rfb?.sendKey(KeyTable.XK_BackSpace, 'Backspace'); e.preventDefault(); }

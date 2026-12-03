@@ -149,6 +149,8 @@ dd { margin: 0; word-break: break-all; }
   padding: 10px 16px; border-radius: 14px; font-size: 13px; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
 }
 #kbd { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; padding: 0; border: 0; font-size: 16px; z-index: -1; }
+/* 日本語の変換中だけ、入力中の文字を画面の下に見せる */
+#kbd.ime { left: 50%; bottom: 24px; transform: translateX(-50%); width: min(560px, 90vw); height: 48px; opacity: 1; z-index: 60; padding: 10px 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .25); background: rgba(10, 22, 34, .86); color: #eaf6ff; font-size: 18px; resize: none; outline: none; box-shadow: 0 8px 30px rgba(0, 0, 0, .4); }
 
 @media (max-width: 520px) {
   .tools button { min-width: 48px; padding: 6px 4px; font-size: 10px; }
