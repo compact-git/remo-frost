@@ -1,22 +1,13 @@
 //! Remo Frost(Host) — Remo Frost の見られる側に入れるプログラム
 #![cfg_attr(windows, windows_subsystem = "windows")]
-mod auth;
-mod sidech;
-mod transfer;
-mod update;
-#[cfg(target_os = "linux")]
-mod rdp;
-mod certs;
-mod config;
-mod rfb;
-mod server;
-mod sys;
+use remo_host::{config, rfb, serve, sys, update};
 #[cfg(windows)]
-mod win;
+use remo_host::win;
 
 use anyhow::{bail, Context, Result};
+#[cfg(windows)]
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 const HELP: &str = "Remo Frost(Host) — Remo Frost の見られる側に入れるプログラム
 
@@ -126,66 +117,9 @@ fn run() -> Result<()> {
     } else {
         tracing_subscriber::fmt().with_target(false).init();
     }
-    let _ = rustls::crypto::ring::default_provider().install_default();
     let cfg = config::load(&home)?;
     start_builtin_screen(&cfg)?;
-    let ca = certs::Ca::load_or_create(&home)?;
-    let resolver = certs::Resolver::new(&ca, &cfg.alias)?;
-    let app = Arc::new(server::App {
-        cfg: cfg.clone(),
-        sessions: auth::Sessions::new(),
-        ca,
-        resolver: resolver.clone(),
-        xfer: Mutex::new((cfg.transfer_dir.clone(), cfg.transfer_limit_mb)),
-        home: home.clone(),
-        last_error: Mutex::new(Default::default()),
-    });
-
-    let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async move {
-        // 名前の告知(mDNS)と、別名の重複チェック
-        let announcer = Arc::new(Mutex::new(sys::Announcer::start(&cfg)));
-        if !cfg.alias.is_empty() {
-            let (a, name) = (announcer.clone(), cfg.alias.clone());
-            tokio::task::spawn_blocking(move || {
-                if let Some(ips) = a.lock().unwrap().check_conflict(&name) {
-                    tracing::warn!("同じ名前「{name}.local」の機器が LAN 内にあります({ips:?})。別の名前に変えてください: remo-host set-name <名前>");
-                }
-            });
-        }
-        // IP の変化を見張り、証明書と名前の告知を更新する
-        {
-            let (app, cfg, announcer) = (app.clone(), cfg.clone(), announcer.clone());
-            tokio::spawn(async move {
-                let mut last = sys::lan_ips();
-                loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-                    let now = sys::lan_ips();
-                    if now != last {
-                        app.resolver.refresh(&app.ca, &cfg.alias);
-                        let c2 = cfg.clone();
-                        let a2 = announcer.clone();
-                        let _ = tokio::task::spawn_blocking(move || {
-                            *a2.lock().unwrap() = sys::Announcer::start(&c2);
-                        })
-                        .await;
-                        for a in sys::addresses(&cfg) {
-                            tracing::info!("接続用アドレス({}): {}", a.label, a.url);
-                        }
-                        last = now;
-                    }
-                }
-            });
-        }
-
-        let mut tls = rustls::ServerConfig::builder().with_no_client_auth().with_cert_resolver(resolver);
-        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let tls = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls));
-
-        let https_addr = SocketAddr::from(([0, 0, 0, 0], cfg.https_port));
-        let http_addr = SocketAddr::from(([0, 0, 0, 0], cfg.http_port));
-        let http = tokio::net::TcpListener::bind(http_addr).await.with_context(|| format!("ポート {} を使えません", cfg.http_port))?;
-
+    serve::run_server(home, cfg, || {
         #[cfg(windows)]
         tray_watch();
         update::watch(|v| {
@@ -193,21 +127,6 @@ fn run() -> Result<()> {
             win::tray::notify("Remo Frost の新しい版があります", &format!("v{v} が公開されています。タスクトレイのアイコンのメニューから、ダウンロードページを開けます。"));
             let _ = v;
         });
-        tracing::info!("Remo Frost {} を起動しました(PC名: {})", env!("CARGO_PKG_VERSION"), sys::pc_name());
-        for a in sys::addresses(&cfg) {
-            tracing::info!("接続用アドレス({}): {}", a.label, a.url);
-        }
-        if let Some(u) = sys::setup_url(&cfg) {
-            tracing::info!("証明書の導入ページ: {u}");
-        }
-
-        let http_app = server::http_router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-        let https_app = server::https_router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-        tokio::select! {
-            r = axum::serve(http, http_app) => r.context("HTTP サーバーが停止しました")?,
-            r = axum_server::bind_rustls(https_addr, tls).serve(https_app) => r.context("HTTPS サーバーが停止しました")?,
-        }
-        anyhow::Ok(())
     })
 }
 

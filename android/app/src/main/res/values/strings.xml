@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Remo Frost</string>
+    <string name="a11y_label">Remo Frost(タップ・文字入力)</string>
+    <string name="a11y_desc">ブラウザから、この端末をタップ・スワイプ・文字入力で操作するために使います。画面の内容を集めたり、外に送ったりはしません。</string>
+</resources>

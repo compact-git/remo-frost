@@ -81,7 +81,11 @@ pub fn verify(cfg: &crate::config::Config, user: &str, pass: &str) -> Result<boo
     if !cfg.local_password.is_empty() && user.eq_ignore_ascii_case(&cfg.local_user) {
         return Ok(crate::config::check_password(&cfg.local_password, pass));
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "android")]
+    {
+        return Ok(false);
+    }
+    #[cfg(all(unix, not(target_os = "android")))]
     {
         if user.contains(' ') {
             return Ok(false);
@@ -96,7 +100,7 @@ pub fn verify(cfg: &crate::config::Config, user: &str, pass: &str) -> Result<boo
     Err("この OS のログイン照合はまだ実装されていません".into())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 mod pam {
     use libc::{c_char, c_int, c_void};
     use std::ffi::{CStr, CString};

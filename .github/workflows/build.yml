@@ -62,6 +62,34 @@ jobs:
           lipo -create -output out/remo-host-v$V-macos-universal host/target/aarch64-apple-darwin/release/remo-host host/target/x86_64-apple-darwin/release/remo-host
       - uses: actions/upload-artifact@v6
         with: { name: remo-host-macos, path: out/* }
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: cd web && npm ci && node build.mjs
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android" }
+      - run: cargo install cargo-ndk --locked
+      - name: Rust の本体を Android 用に作る
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cd android/rust
+          cargo ndk -P 29 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/src/main/jniLibs build --release
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: "8.11.1" }
+      - name: APK を作る
+        run: cd android && gradle --no-daemon assembleRelease
+      - run: |
+          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
+          mkdir apk
+          cp android/app/build/outputs/apk/release/app-release.apk apk/remo-frost-v$V.apk
+      # APK は GitHub の Releases には置かない(rider.tokyo の apps フォルダで配布する)
+      - uses: actions/upload-artifact@v6
+        with: { name: remo-frost-android, path: apk/* }
   release:
     if: github.ref == 'refs/heads/release'
     needs: [linux, windows, macos]
@@ -69,7 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
-        with: { path: dist, merge-multiple: true }
+        with: { path: dist, merge-multiple: true, pattern: "remo-host-*" }
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |

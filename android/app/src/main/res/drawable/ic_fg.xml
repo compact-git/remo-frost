@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 画面(すりガラス) -->
+    <path android:fillColor="#40ffffff" android:strokeColor="#e6f6ff" android:strokeWidth="2.5"
+        android:pathData="M32,36h44a4,4 0 0 1 4,4v24a4,4 0 0 1 -4,4h-44a4,4 0 0 1 -4,-4v-24a4,4 0 0 1 4,-4z" />
+    <path android:fillColor="#00000000" android:strokeColor="#e6f6ff" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M46,75h16M54,68v7" />
+    <!-- 結晶 -->
+    <path android:fillColor="#00000000" android:strokeColor="#8fdcff" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M54,43v18M46.2,47.5l15.6,9M46.2,56.5l15.6,-9" />
+</vector>

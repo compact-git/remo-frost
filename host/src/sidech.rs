@@ -224,6 +224,25 @@ mod imp {
     }
 }
 
+/* ---------------- Android ---------------- */
+#[cfg(target_os = "android")]
+mod imp {
+    use super::*;
+
+    pub fn caps(_cfg: &Config) -> Caps {
+        // コピペは画面の通り道(日本語可)で運ぶ
+        let audio = crate::android::audio_available();
+        Caps { audio, clip: false, rate: 0, note: if audio { String::new() } else { "この端末では音声を取り込めません(Android 10 以降で、録音の許可が必要です)".into() } }
+    }
+    pub fn clip_get(_cfg: &Config) -> Option<String> {
+        None
+    }
+    pub fn clip_set(_cfg: &Config, _text: &str) {}
+    pub fn audio_start(_cfg: &Config) -> Option<Audio> {
+        crate::android::audio_start()
+    }
+}
+
 /* ---------------- Windows ---------------- */
 #[cfg(windows)]
 mod imp {

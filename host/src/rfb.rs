@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// 画面 1 枚分(BGRA、左上から右下へ)
+#[derive(Clone)]
 pub struct Frame {
     pub w: u32,
     pub h: u32,

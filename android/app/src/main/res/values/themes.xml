@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Frost" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/bg</item>
+        <item name="android:statusBarColor">#0b1724</item>
+        <item name="android:navigationBarColor">#0b1724</item>
+        <item name="android:colorAccent">#8fdcff</item>
+        <item name="android:textColorPrimary">#eaf6ff</item>
+    </style>
+</resources>

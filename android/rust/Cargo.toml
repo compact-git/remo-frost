@@ -1,0 +1,20 @@
+[package]
+name = "remo-jni"
+version = "0.6.0"
+edition = "2024"
+authors = ["compact"]
+license = "MIT"
+publish = false
+
+[lib]
+name = "remo"
+crate-type = ["cdylib"]
+
+[dependencies]
+remo-host = { path = "../../host" }
+jni = "0.21"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

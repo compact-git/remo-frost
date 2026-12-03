@@ -111,6 +111,7 @@ async fn info(State(app): S) -> Response {
             "setup": sys::setup_url(cfg),
             "https_port": cfg.https_port,
             "update": crate::update::newer(),
+            "login_user": cfg!(target_os = "android").then(|| cfg.local_user.clone()),
         }))
         .into_response(),
     )

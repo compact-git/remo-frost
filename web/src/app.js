@@ -43,6 +43,8 @@ function toast(msg) {
 /* ---------- 起動 ---------- */
 async function boot() {
   info = await api('/api/info').catch(() => ({}));
+  // Android 版はログイン名が決まっている(remo)
+  if (info.login_user && !$('user').value) $('user').value = info.login_user;
   const name = info.alias ? `${info.alias}(${info.pc})` : (info.pc || '');
   $('hostLabel').textContent = name ? `接続先: ${name}` : '接続先の PC';
   document.title = name ? `${name} - Remo Frost` : 'Remo Frost Web';
@@ -173,6 +175,7 @@ let connectTimer;
 function onConnect() {
   clearTimeout(connectTimer);
   everConnected = true;
+  applyAndroid();
   retries = 0;
   view('session');
   buildTabs();
@@ -475,6 +478,20 @@ document.querySelectorAll('[data-mod]').forEach((b) => {
     b.classList.toggle('on', held.has(k));
   };
 });
+// Android の端末を見ているときのボタン(戻る・ホームなど)
+const ANDROID_KEYS = [['戻る', 0x1008ff26], ['ホーム', 0x1008ff18], ['履歴', 0x1008ff7f], ['通知', 0x1008ff90], ['画面ロック', 0x1008ff2d]];
+for (const [label, sym] of ANDROID_KEYS) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => rfb?.sendKey(sym, null);
+  $('androidKeys').appendChild(b);
+}
+const isAndroid = () => (sess.probe?.servers || []).includes('Android');
+function applyAndroid() {
+  const a = isAndroid();
+  show($('androidKeys'), a);
+  show(document.querySelector('#keybar .mods'), !a);
+}
 function releaseMods() {
   for (const k of held) { const [sym, code] = MODS[k]; rfb?.sendKey(sym, code, false); }
   held.clear();

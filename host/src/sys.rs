@@ -6,8 +6,15 @@ use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 /// PC 名(.local で使える形に整えたもの)
+static NAME_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// 端末の名前を決める(Android 版:端末の機種名など。ホスト名が使えないため)
+pub fn set_pc_name(name: &str) {
+    let _ = NAME_OVERRIDE.set(name.to_string());
+}
+
 pub fn pc_name() -> String {
-    let raw = gethostname::gethostname().to_string_lossy().to_string();
+    let raw = NAME_OVERRIDE.get().cloned().unwrap_or_else(|| gethostname::gethostname().to_string_lossy().to_string());
     let first = raw.split('.').next().unwrap_or("remo").to_string();
     let s: String = first
         .to_ascii_lowercase()
@@ -176,6 +183,10 @@ pub fn probe(cfg: &Config) -> Probe {
     #[cfg(windows)]
     {
         p.servers = vec!["内蔵".into()];
+    }
+    #[cfg(target_os = "android")]
+    {
+        p.servers = vec!["Android".into()];
     }
     if std::env::var("REMO_DEMO").is_ok() {
         p.servers = vec!["内蔵(デモ画面)".into()];
