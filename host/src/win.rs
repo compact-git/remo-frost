@@ -709,7 +709,7 @@ pub mod audio {
     }
 
     /// スピーカーに出ている音を取り込み、16bit・ステレオにして渡す
-    pub fn start() -> Option<crate::aux::Audio> {
+    pub fn start() -> Option<crate::sidech::Audio> {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
         let (rtx, rrx) = std::sync::mpsc::channel::<u32>();
         let stop = Arc::new(AtomicBool::new(false));
@@ -776,6 +776,6 @@ pub mod audio {
             CoUninitialize();
         });
         let rate = rrx.recv_timeout(Duration::from_secs(3)).ok().filter(|r| *r > 0)?;
-        Some(crate::aux::Audio::new(rate, rx, Box::new(Stop(stop))))
+        Some(crate::sidech::Audio::new(rate, rx, Box::new(Stop(stop))))
     }
 }

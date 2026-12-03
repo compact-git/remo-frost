@@ -355,10 +355,10 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     let cfg = app.cfg.clone();
     let caps = if demo() {
-        crate::aux::Caps { audio: true, clip: true, rate: 48000, note: String::new() }
+        crate::sidech::Caps { audio: true, clip: true, rate: 48000, note: String::new() }
     } else {
         let c2 = cfg.clone();
-        tokio::task::spawn_blocking(move || crate::aux::caps(&c2)).await?
+        tokio::task::spawn_blocking(move || crate::sidech::caps(&c2)).await?
     };
     let (mut tx, mut rx) = sock.split();
     let mut hello = serde_json::to_value(&caps)?;
@@ -384,7 +384,7 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
                             *DEMO_CLIP.lock().unwrap() = msg.text;
                         } else {
                             let c2 = cfg.clone();
-                            tokio::task::spawn_blocking(move || crate::aux::clip_set(&c2, &msg.text));
+                            tokio::task::spawn_blocking(move || crate::sidech::clip_set(&c2, &msg.text));
                         }
                     }
                     "audio" if caps.audio => {
@@ -396,7 +396,7 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
                             audio_on = Some(flag.clone());
                             let (c2, atx2) = (cfg.clone(), atx.clone());
                             tokio::task::spawn_blocking(move || {
-                                let a = if demo() { Some(crate::aux::demo_audio()) } else { crate::aux::audio_start(&c2) };
+                                let a = if demo() { Some(crate::sidech::demo_audio()) } else { crate::sidech::audio_start(&c2) };
                                 let Some(a) = a else {
                                     tracing::warn!("音声を開始できません");
                                     return;
@@ -431,7 +431,7 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
                     Some(DEMO_CLIP.lock().unwrap().clone())
                 } else {
                     let c2 = cfg.clone();
-                    tokio::task::spawn_blocking(move || crate::aux::clip_get(&c2)).await.ok().flatten()
+                    tokio::task::spawn_blocking(move || crate::sidech::clip_get(&c2)).await.ok().flatten()
                 };
                 if let Some(now) = now {
                     if last_clip.is_none() {
