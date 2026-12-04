@@ -83,7 +83,7 @@ async function start() {
   if (!sess.ok) { view('login'); return; }
   const p = sess.probe || {};
   if (!p.vnc && !p.rdp) {
-    status('画面サーバーが見つかりません', '接続先で画面サーバー(x11vnc・xrdp など)が動いていません。', { spin: false, retry: true, logout: true });
+    status('画面サーバーが見つかりません', '接続先で画面サーバーが動いていません。Linux は x11vnc か xrdp を入れてください。Mac は「画面共有」をオンにしてください(Ventura 以降は「システム設定」→「一般」→「共有」、それより前は「システム環境設定」→「共有」)。', { spin: false, retry: true, logout: true });
     return;
   }
   mode = pickMode();
