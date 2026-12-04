@@ -622,7 +622,7 @@ pub mod tray {
             item(m, MF_STRING, CMD_OPEN, "接続先のアドレスと QR コードを表示");
             let up = UPDATE.lock().unwrap().clone();
             if !up.is_empty() {
-                item(m, MF_STRING, CMD_UPDATE, &format!("新しい版 {up} があります(ダウンロードページを開く)"));
+                item(m, MF_STRING, CMD_UPDATE, &format!("新しい版 {up} に更新する"));
             }
             item(m, MF_SEPARATOR, 0, "");
             let auto = (*std::ptr::addr_of!(AUTOSTART)).map(|f| f()).unwrap_or(false);

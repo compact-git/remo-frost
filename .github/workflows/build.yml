@@ -43,7 +43,6 @@ jobs:
           New-Item -ItemType Directory out | Out-Null
           Copy-Item host/target/release/remo-host.exe "out/remo-host-v$V-windows-x64.exe"
           Compress-Archive -Path "out/remo-host-v$V-windows-x64.exe" -DestinationPath "out/remo-host-v$V-windows-x64.zip"
-          Remove-Item "out/remo-host-v$V-windows-x64.exe"
       - uses: actions/upload-artifact@v6
         with: { name: remo-host-windows, path: out/* }
   macos:
@@ -129,6 +128,6 @@ jobs:
 
           操作する側(スマホ・PC)はブラウザだけで使えます。
 
-          ※ Mac 版は試験中です(画面と操作のみ。音声・日本語のコピペは今後対応)。
+          ※ Mac 版は試験中です(音声は今後対応)。
           NOTES
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Remo Frost $TAG" --notes-file notes.md

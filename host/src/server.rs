@@ -112,6 +112,7 @@ async fn info(State(app): S) -> Response {
             "https_port": cfg.https_port,
             "update": crate::update::newer(),
             "login_user": cfg!(target_os = "android").then(|| cfg.local_user.clone()),
+            "os": std::env::consts::OS,
         }))
         .into_response(),
     )

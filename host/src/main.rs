@@ -36,6 +36,10 @@ fn main() {
             }
             return;
         }
+        if args[0] == "finish-update" {
+            finish_update();
+            return;
+        }
         if args[0] != "run" {
             win::attach_console();
         }
@@ -124,7 +128,7 @@ fn run() -> Result<()> {
         tray_watch();
         update::watch(|v| {
             #[cfg(windows)]
-            win::tray::notify("Remo Frost の新しい版があります", &format!("v{v} が公開されています。タスクトレイのアイコンのメニューから、ダウンロードページを開けます。"));
+            win::tray::notify("Remo Frost の新しい版があります", &format!("v{v} が公開されています。タスクトレイのアイコンのメニューから更新できます。"));
             let _ = v;
         });
     })
@@ -443,6 +447,49 @@ fn running(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_millis(500)).is_ok()
 }
 
+/// 新しい版を、いま動いている本体と同じフォルダに取ってきて入れ替え、起動し直す
+#[cfg(windows)]
+fn self_update() -> Result<()> {
+    let Some(v) = update::newer() else { bail!("新しい版はありません") };
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().context("本体のフォルダが分かりません")?;
+    let new = update::download_windows(&v, dir)?;
+    // 動いている exe は上書きできないが、名前は変えられる
+    let old = exe.with_extension("exe.old");
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(&exe, &old).context("いまの本体の名前を変えられません")?;
+    if let Err(e) = std::fs::rename(&new, &exe) {
+        let _ = std::fs::rename(&old, &exe);
+        let _ = std::fs::remove_file(&new);
+        return Err(e).context("新しい本体を置けません");
+    }
+    tracing::info!("v{v} に入れ替えました。起動し直します");
+    std::process::Command::new(&exe).arg("finish-update").spawn().context("新しい版を起動できません")?;
+    std::process::exit(0);
+}
+
+/// 入れ替えの後始末:古い本体が終わるのを待って起動し直し、古いファイルを消す
+#[cfg(windows)]
+fn finish_update() {
+    let port = config::load(&config::home_dir()).map(|c| c.http_port).unwrap_or(8480);
+    for _ in 0..60 {
+        if !running(port) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    hidden("schtasks", &["/Run", "/TN", TASK]);
+    if let Ok(exe) = std::env::current_exe() {
+        let old = exe.with_extension("exe.old");
+        for _ in 0..20 {
+            if !old.exists() || std::fs::remove_file(&old).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+}
+
 #[cfg(windows)]
 fn shortcut_path() -> std::path::PathBuf {
     let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
@@ -469,7 +516,11 @@ fn tray_command(cmd: u32) -> win::tray::After {
     let home = config::home_dir();
     match cmd {
         CMD_UPDATE => {
-            win::open_url(update::PAGE);
+            std::thread::spawn(|| {
+                if let Err(e) = self_update() {
+                    win::message_box(&format!("新しい版に更新できませんでした: {e:#}"), false);
+                }
+            });
             After::Keep
         }
         CMD_OPEN => {

@@ -439,14 +439,16 @@ function openInfo() {
     ['使える機能', rdpSeparate() ? '画面・マウス・キーボード(RDP の別セッションでは、コピペと音声は今後対応)' : `画面・マウス・キーボード・コピペ(${clipUtf8() ? '日本語可' : '英数字'})`],
     ['音声', auxCaps.audio ? '使えます(メニューの「音声」)' : (auxCaps.note || '使えません')],
     ['ファイル転送', 'メニューの「ファイル」'],
-    ...(info.update ? [['新しい版', `v${info.update} が公開されています(接続先の Remo Frost を入れ替えてください)`]] : []),
+    ...(info.update ? [['新しい版', updateText()]] : []),
   ];
   $('infoList').innerHTML = '';
+  document.querySelectorAll('#panelInfo .cmd').forEach((e) => e.remove());
   for (const [k, v] of rows) {
     const dt = document.createElement('dt'); dt.textContent = k;
     const dd = document.createElement('dd'); dd.textContent = v || '—';
     $('infoList').append(dt, dd);
   }
+  addUpdateCmd();
   markMode();
   openPanel('info', '接続情報');
 }
@@ -717,6 +719,30 @@ $('zoomSlider').addEventListener('input', (e) => zoomTo(Number(e.target.value) /
     const vp = $('viewport').getBoundingClientRect();
     zoomTo(vw.z * Math.exp(-e.deltaY / 400), e.clientX - vp.left, e.clientY - vp.top);
   }, { passive: false });
+}
+
+// 新しい版の案内(Windows はタスクトレイから更新、Linux・Mac はコマンドをコピー)
+const UPDATE_CMD = 'curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/install.sh | sudo sh';
+function updateText() {
+  if (info.os === 'windows') return `v${info.update} が公開されています。接続先の PC のタスクトレイのアイコンのメニューから「新しい版 v${info.update} に更新する」を選んでください`;
+  if (info.os === 'linux' || info.os === 'macos') return `v${info.update} が公開されています。接続先のターミナルで、下のコマンドを実行してください`;
+  return `v${info.update} が公開されています`;
+}
+function addUpdateCmd() {
+  if (!info.update || !(info.os === 'linux' || info.os === 'macos')) return;
+  const box = document.createElement('div');
+  box.className = 'cmd';
+  const code = document.createElement('code');
+  code.textContent = UPDATE_CMD;
+  const b = document.createElement('button');
+  b.className = 'ghost small';
+  b.textContent = 'コピー';
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(UPDATE_CMD); toast('コマンドをコピーしました'); }
+    catch { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('選択しました。コピーしてください'); }
+  };
+  box.append(code, b);
+  $('infoList').after(box);
 }
 
 /* ---------- 補助チャネル(音声・クリップボード) ---------- */
