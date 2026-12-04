@@ -64,6 +64,8 @@ jobs:
         with: { name: remo-host-macos, path: out/* }
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -90,6 +92,16 @@ jobs:
       # APK は GitHub の Releases には置かない(rider.tokyo の apps フォルダで配布する)
       - uses: actions/upload-artifact@v6
         with: { name: remo-frost-android, path: apk/* }
+      # 受け渡し用:最新の APK だけを android-apk ブランチに置く(毎回上書き)
+      - name: APK を android-apk ブランチに置く
+        run: |
+          cd apk
+          git init -q -b android-apk
+          git config user.name compact-git
+          git config user.email 42964814+compact-git@users.noreply.github.com
+          git add .
+          git commit -qm "Android 版 APK(${{ github.ref_name }} / ${{ github.sha }})"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" android-apk
   release:
     if: github.ref == 'refs/heads/release'
     needs: [linux, windows, macos]
