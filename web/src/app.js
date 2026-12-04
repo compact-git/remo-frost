@@ -491,8 +491,20 @@ for (const [label, sym] of ANDROID_KEYS) {
   $('androidKeys').appendChild(b);
 }
 const isAndroid = () => (sess.probe?.servers || []).includes('Android');
+// マウスの形が届かない接続先で出す、大きめの薄い丸
+RFB.cursors.dot = (() => {
+  const n = 26, c = (n - 1) / 2, px = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const d = Math.hypot(x - c, y - c), i = (y * n + x) * 4;
+    if (d > c) continue;
+    const edge = d > c - 2;
+    px.set(edge ? [20, 40, 60, 170] : [255, 255, 255, 110], i);
+  }
+  return { rgbaPixels: px, w: n, h: n, hotx: Math.round(c), hoty: Math.round(c) };
+})();
 function applyAndroid() {
   const a = isAndroid();
+  $('pointer').classList.toggle('dot', a);
   show($('androidKeys'), a);
   show(document.querySelector('#keybar .mods'), !a);
 }
@@ -590,7 +602,9 @@ function mouse(mask) {
   if (!rfb) return;
   cur.x = Math.max(0, Math.min((rfb._fbWidth || 1) - 1, Math.round(cur.x)));
   cur.y = Math.max(0, Math.min((rfb._fbHeight || 1) - 1, Math.round(cur.y)));
-  rfb._sendMouse(cur.x, cur.y, mask);
+  // noVNC は「画面に映っている大きさ」の座標を受け取るので、表示の倍率を掛けて渡す
+  const sc = rfb._display?._scale || 1;
+  rfb._sendMouse(cur.x * sc, cur.y * sc, mask);
   placePointer();
 }
 const pts = new Map();

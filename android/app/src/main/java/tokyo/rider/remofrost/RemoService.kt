@@ -118,7 +118,39 @@ class RemoService : Service() {
         Thread(::audioLoop, "remo-audio").start()
         val cm = getSystemService(ClipboardManager::class.java)
         cm.addPrimaryClipChangedListener(clipListener)
+        main.post(watchViewers)
         return START_NOT_STICKY
+    }
+
+    /* ---------------- 見られている間は画面を消さない ---------------- */
+
+    private var watching = 0
+    private var screenLock: PowerManager.WakeLock? = null
+    private val watchViewers = object : Runnable {
+        override fun run() {
+            if (!alive) return
+            val n = Regex("\"viewers\":(\\d+)").find(Native.status())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val keep = n > 0 && Prefs.keepAwake(this@RemoService)
+            val pm = getSystemService(PowerManager::class.java)
+            // だれかが見始めたとき、画面が消えていたら点ける
+            if (n > 0 && watching == 0 && !pm.isInteractive) {
+                @Suppress("DEPRECATION")
+                pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "remo:wake").acquire(3000)
+            }
+            watching = n
+            val a11y = RemoAccessibility.instance
+            if (a11y != null) {
+                a11y.keepAwake(keep)
+                screenLock?.release(); screenLock = null
+            } else if (keep && screenLock == null) {
+                // ユーザー補助がオフのときの代わり
+                @Suppress("DEPRECATION")
+                screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "remo:keep").apply { setReferenceCounted(false); acquire() }
+            } else if (!keep) {
+                screenLock?.release(); screenLock = null
+            }
+            main.postDelayed(this, 1500)
+        }
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -306,6 +338,9 @@ class RemoService : Service() {
     override fun onDestroy() {
         alive = false
         running = false
+        main.removeCallbacks(watchViewers)
+        RemoAccessibility.instance?.keepAwake(false)
+        screenLock?.release(); screenLock = null
         try { getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipListener) } catch (_: Exception) {}
         Native.stop()
         display?.release(); display = null

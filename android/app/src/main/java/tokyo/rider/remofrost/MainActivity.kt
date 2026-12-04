@@ -27,6 +27,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
@@ -159,6 +160,18 @@ class MainActivity : Activity() {
             refresh()
         })
         root.addView(pw)
+
+        // 設定
+        val opt = card("設定")
+        opt.addView(Switch(this).apply {
+            text = "見られている間は画面を消さない"
+            textSize = 14f
+            setTextColor(TEXT)
+            isChecked = Prefs.keepAwake(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Prefs.setKeepAwake(this@MainActivity, on) }
+        })
+        opt.addView(label("ブラウザから見ている人がいる間は、端末の画面を消しません。見始めたときに画面が消えていれば点けます(画面のロックは解除できません)。", 12f, QUIET))
+        root.addView(opt)
 
         // 許可
         val perm = card("必要な許可")

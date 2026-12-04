@@ -81,6 +81,7 @@ button { cursor: pointer; border: none; background: none; -webkit-tap-highlight-
 /* 接続先のカーソルが画面に描き込まれているときは、ブラウザのカーソルを隠す */
 #session.srv-cursor #stage canvas { cursor: none !important; }
 #pad { position: absolute; inset: 0; z-index: 3; touch-action: none; }
+#pointer.dot { width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: rgba(255, 255, 255, .45); border: 2px solid rgba(20, 40, 60, .65); box-sizing: border-box; }
 #pointer {
   position: absolute; z-index: 4; width: 18px; height: 18px; margin: -2px 0 0 -2px; pointer-events: none;
   background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 2l16 9-7 2-3 7z' fill='white' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E");

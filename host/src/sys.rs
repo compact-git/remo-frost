@@ -188,8 +188,11 @@ pub fn probe(cfg: &Config) -> Probe {
     {
         p.servers = vec!["Android".into()];
     }
-    if std::env::var("REMO_DEMO").is_ok() {
-        p.servers = vec!["内蔵(デモ画面)".into()];
+    match std::env::var("REMO_DEMO").as_deref() {
+        // 試験用:縦長の画面で Android 版のふりをする
+        Ok("portrait") => p.servers = vec!["Android".into()],
+        Ok(_) => p.servers = vec!["内蔵(デモ画面)".into()],
+        Err(_) => {}
     }
     // 両方あるときは VNC(いまの画面)を既定にし、見る側で切り替えられる
     #[cfg(not(target_os = "linux"))]
@@ -235,7 +238,7 @@ pub fn find_xauthority(display: &str) -> Option<String> {
 }
 
 pub fn monitors(cfg: &Config) -> Vec<Monitor> {
-    if std::env::var("REMO_DEMO").is_ok() {
+    if std::env::var("REMO_DEMO").is_ok_and(|v| v != "portrait") {
         return vec![
             Monitor { name: "DEMO1".into(), x: 0, y: 0, w: 1000, h: 900, primary: true },
             Monitor { name: "DEMO2".into(), x: 1000, y: 0, w: 600, h: 900, primary: false },

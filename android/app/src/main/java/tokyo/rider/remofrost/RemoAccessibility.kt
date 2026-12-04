@@ -3,6 +3,10 @@ package tokyo.rider.remofrost
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -39,8 +43,33 @@ class RemoAccessibility : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        keepAwake(false)
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    // 画面を消さないための、見えない小さな窓(ユーザー補助の重ね表示なので追加の許可は要らない)
+    private var keepView: View? = null
+
+    /** 見られている間は画面を消さない */
+    fun keepAwake(on: Boolean) {
+        if (on == (keepView != null)) return
+        val wm = getSystemService(WindowManager::class.java)
+        if (on) {
+            val v = View(this)
+            val lp = WindowManager.LayoutParams(
+                1, 1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSPARENT
+            )
+            lp.gravity = Gravity.TOP or Gravity.START
+            try { wm.addView(v, lp); keepView = v } catch (_: Exception) {}
+        } else {
+            try { wm.removeView(keepView) } catch (_: Exception) {}
+            keepView = null
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

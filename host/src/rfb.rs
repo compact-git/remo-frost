@@ -547,7 +547,7 @@ pub mod demo {
 
     impl Capture for DemoCap {
         fn grab(&mut self) -> Result<Frame> {
-            let (w, h) = (1600u32, 900u32);
+            let (w, h) = if std::env::var("REMO_DEMO").as_deref() == Ok("portrait") { (720u32, 1600u32) } else { (1600u32, 900u32) };
             self.t = self.t.wrapping_add(1);
             let mut b = vec![0u8; (w * h * 4) as usize];
             for y in 0..h {
