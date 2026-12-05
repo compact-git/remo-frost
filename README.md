@@ -49,7 +49,7 @@
 - `remo-host-v<版>-linux-x86_64` … Linux x86_64 用
 - `remo-host-v<版>-linux-arm64` … Linux arm64(Raspberry Pi など)用
 
-Android 版のアプリ(`remo-frost-v<版>.apk`)は GitHub には置かず、Frost Apps のサイト(rider.tokyo)で配布します。
+Android 版のアプリ(`remo-frost-v<版>.apk`)は GitHub には置かず、Frost Apps のサイト(rider.tokyo)で配布します。GitHub の自動ビルドは未署名の APK を暗号化して `android-build` ブランチに置くだけで、署名は手元で `android/tools/fetch_and_sign.sh` を使って行います(署名鍵は公開していません)。
 
 Linux 版は glibc 2.28 以降(Debian 10 / Ubuntu 20.04 / Raspberry Pi OS buster 以降)で動きます。
 

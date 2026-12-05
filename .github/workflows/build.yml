@@ -84,23 +84,23 @@ jobs:
         with: { gradle-version: "8.11.1" }
       - name: APK を作る
         run: cd android && gradle --no-daemon assembleRelease
-      - run: |
-          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
-          mkdir apk
-          cp android/app/build/outputs/apk/release/app-release.apk apk/remo-frost-v$V.apk
-      # APK は GitHub の Releases には置かない(rider.tokyo の apps フォルダで配布する)
-      - uses: actions/upload-artifact@v6
-        with: { name: remo-frost-android, path: apk/* }
-      # 受け渡し用:最新の APK だけを android-apk ブランチに置く(毎回上書き)
-      - name: APK を android-apk ブランチに置く
+      # APK は公開しない:未署名のものを暗号化して android-build ブランチに置く(毎回上書き)
+      # 鍵(build-transport)を持つ手元だけが取り出せ、署名もそこで行う
+      - name: 未署名の APK を暗号化して置く
         run: |
-          cd apk
-          git init -q -b android-apk
+          V=$(grep -m1 '^version' host/Cargo.toml | cut -d'"' -f2)
+          mkdir out
+          openssl rand -hex 32 > k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in android/app/build/outputs/apk/release/app-release-unsigned.apk -out out/remo-frost-v$V-unsigned.apk.enc -pass file:k.txt
+          openssl pkeyutl -encrypt -pubin -inkey android/build-transport.pub.pem -pkeyopt rsa_padding_mode:oaep -in k.txt -out out/remo-frost-v$V-unsigned.key.enc
+          rm k.txt
+          cd out
+          git init -q -b android-build
           git config user.name compact-git
           git config user.email 42964814+compact-git@users.noreply.github.com
           git add .
-          git commit -qm "Android 版 APK(${{ github.ref_name }} / ${{ github.sha }})"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" android-apk
+          git commit -qm "Android 版(暗号化・未署名 ${{ github.ref_name }} / ${{ github.sha }})"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" android-build
   release:
     if: github.ref == 'refs/heads/release'
     needs: [linux, windows, macos]

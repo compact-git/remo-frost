@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,19 +20,10 @@ android {
         versionName = hostVersion
     }
 
-    signingConfigs {
-        create("release") {
-            storeFile = rootProject.file(System.getenv("REMO_KEYSTORE") ?: "remo-frost.keystore")
-            storePassword = System.getenv("REMO_KEYSTORE_PASSWORD") ?: "remofrost"
-            keyAlias = "remofrost"
-            keyPassword = System.getenv("REMO_KEYSTORE_PASSWORD") ?: "remofrost"
-        }
-    }
-
     buildTypes {
         release {
+            // 署名は GitHub では行わない(鍵は公開しない)。署名は手元で android/tools/sign_apk.py で行う
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
         }
     }
 
