@@ -37,8 +37,27 @@ curl -fSL --progress-bar -o "$TMP/remo-host" "https://github.com/$REPO/releases/
 chmod +x "$TMP/remo-host"
 "$TMP/remo-host" install
 
+# Linux:日本語のコピペに使う xclip を入れる(入っていなければ)
+if [ "$OS" = "Linux" ] && ! command -v xclip >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1; then
+  say "日本語のコピペに使う xclip を入れています…"
+  if command -v apt-get >/dev/null 2>&1; then
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q xclip >/dev/null 2>&1; then
+      apt-get update -q >/dev/null 2>&1 || true
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -q xclip >/dev/null 2>&1 || true
+    fi
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q xclip >/dev/null 2>&1 || true
+  elif command -v pacman >/dev/null 2>&1; then
+    pacman -S --noconfirm --needed xclip >/dev/null 2>&1 || true
+  elif command -v zypper >/dev/null 2>&1; then
+    zypper -n -q install xclip >/dev/null 2>&1 || true
+  fi
+  command -v xclip >/dev/null 2>&1 || say "※ xclip を入れられませんでした。日本語のコピペを使うには、手で xclip を入れてください"
+fi
+
 if [ "$OS" = "Darwin" ]; then
   say ""
-  say "■ Mac ではあと 1 つ設定が必要です"
-  say "  「システム設定」→「一般」→「共有」→「画面共有」をオンにしてください"
+  say "■ Mac ではあと 1 つ設定が必要です。「画面共有」をオンにしてください"
+  say "  macOS 13 Ventura 以降:「システム設定」→「一般」→「共有」→「画面共有」"
+  say "  macOS 12 Monterey 以前:「システム環境設定」→「共有」→「画面共有」"
 fi

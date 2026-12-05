@@ -412,7 +412,9 @@ const clipUtf8 = () => !!rfb?._clipboardServerCapabilitiesFormats?.[1] || !!auxC
 function clipboard() {
   $('clipNote').textContent = rdpSeparate() ? 'RDP の別セッションでは、コピペは今後対応です' : clipUtf8()
     ? '日本語もそのまま送れます'
-    : 'この接続先は英数字のみ対応です(日本語のコピペは今後対応します)';
+    : (auxCaps.note && auxCaps.note.includes('xclip'))
+      ? '日本語のコピペには、接続先に xclip が必要です。接続先のターミナルで「sudo apt install xclip」を実行してください(今は英数字のみ)'
+      : 'この接続先は英数字のみ対応です';
   openPanel('clip', 'コピペ');
 }
 $('clipSend').onclick = () => {

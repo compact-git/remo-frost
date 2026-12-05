@@ -445,6 +445,7 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
     let mut audio_on: Option<Arc<AtomicBool>> = None;
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(1500));
     let mut last_clip: Option<String> = None;
+    let mut clip_seen = false;
 
     loop {
         tokio::select! {
@@ -509,10 +510,13 @@ async fn aux_session(app: Arc<App>, sock: WebSocket) -> anyhow::Result<()> {
                     let c2 = cfg.clone();
                     tokio::task::spawn_blocking(move || crate::sidech::clip_get(&c2)).await.ok().flatten()
                 };
-                if let Some(now) = now {
-                    if last_clip.is_none() {
-                        last_clip = Some(now); // 接続した時点の内容は送らない
-                    } else if last_clip.as_deref() != Some(now.as_str()) {
+                // 接続した時点の内容は送らない(空だったときも「空」として覚える。
+                // そうしないと、接続後に初めてコピーした内容が送られない)
+                if !clip_seen {
+                    clip_seen = true;
+                    last_clip = now;
+                } else if let Some(now) = now {
+                    if last_clip.as_deref() != Some(now.as_str()) {
                         last_clip = Some(now.clone());
                         tx.send(Message::Text(json!({"t":"clip","text":now}).to_string().into())).await?;
                     }
