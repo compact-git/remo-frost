@@ -5,33 +5,51 @@
 
 ## いまできること
 
-| 項目 | 状態 |
+機能はここで一旦固定しています。「未検証」のものは、実装していますが十分には検証していないため、動作は保証しません。
+
+| 項目 | 内容 |
 |---|---|
-| 接続先 | Windows 10 / 11(Home / Pro。画面サーバーは Remo Frost(Host) に内蔵)、Linux(X11)+ x11vnc(実機画面 :0) |
-| ログイン | 接続先 PC のログインアカウント(Windows はローカルアカウント / Microsoft アカウント、Linux は PAM)。Remo Frost(Host) 独自のパスワードも設定可 |
-| 画面・マウス・キーボード | ○ |
-| 複数モニター | ○ アプリ内タブ(メイン画面 / サブ画面 / すべて) |
-| 全画面 | ○(iPhone はホーム画面に追加して全画面) |
-| スマホ操作 | ○ 直接タップ / トラックパッド、特殊キー(Ctrl・Alt・Win・Esc・F1〜F12・Ctrl+Alt+Del など)、キーボード |
-| コピペ | 日本語も可(Windows・Linux・Mac)。Linux は xclip か xsel が必要 |
-| 音声 | 接続先の音をブラウザで再生(Windows・Linux。Linux は PipeWire / PulseAudio)。メニューの「音声」で入/切 |
-| 名前で接続 | ○ PC名.local / 別名.local / IP |
-| 接続用アドレスと QR コードの表示 | ○ `remo-host status` |
-| 証明書(自前の認証局) | ○ 自動作成、IP が変わったら自動で発行し直し |
-| ファイル転送 | 見る側から接続先へ送る(進み具合・速さ・取り消し)、接続先の保存フォルダから取り出す。保存先は既定で「ダウンロード/Remo」、1ファイル 2 GB まで(どちらも画面から変更可) |
-| RDP 接続(Linux) | xrdp(別のデスクトップ)・FreeRDP shadow(いまの画面)に、ログインしたアカウントでつなぐ。VNC と両方あるときは「情報」で切り替え。RDP の別セッションではコピペ・音声は今後対応 |
-| Mac 版 Remo Frost(Host) | 試験中(画面・操作・日本語コピペ。音声は今後対応) |
+| 見られる側 | Windows 10 / 11(Home / Pro)、Linux(X11。x11vnc・xrdp・FreeRDP shadow)、Mac、Android 10 以降(アプリ) |
+| 見る側 | Windows / Android / Mac / iPhone のブラウザ(何も入れなくてよい) |
+| ログイン | 接続先のログインアカウント(Windows はローカルアカウント / Microsoft アカウント、Linux は PAM、Mac は OS の認証)。独自のパスワード(ログイン名 remo)も設定可。Android は独自のパスワードのみ |
+| 画面・マウス・キーボード | 日本語入力も可。スマホは直接タップ / トラックパッド、特殊キー、拡大表示 |
+| 複数モニター | アプリ内タブ(メイン画面 / サブ画面 / すべて) |
+| コピペ | 日本語も可。Linux は xclip か xsel が必要(1 行コマンドで一緒に入ります) |
+| 音声 | 接続先の音をブラウザで再生。メニューの「音声」で入/切 |
+| ファイル転送 | 見る側から接続先へ送る(進み具合・速さ・取り消し)、接続先の保存フォルダから取り出す。保存先は既定で「ダウンロード/Remo」、1 ファイル 2 GB まで(どちらも画面から変更可) |
+| RDP 接続(Linux) | xrdp(別のデスクトップ)・FreeRDP shadow(いまの画面)に、ログインしたアカウントでつなぐ。VNC と両方あるときは「情報」で切り替え |
+| 名前で接続 | PC名.local / 別名.local / IP。http で開いても https に切り替わる |
+| 新しい版のお知らせ | Windows はタスクトレイのメニューから更新、Linux・Mac は「情報」に更新コマンドを表示 |
+
+### 確認の状況
+
+| 見られる側 | 確認済み | 未検証(動作は保証しません) | 未対応 |
+|---|---|---|---|
+| Windows | 画面・操作、コピペ、音声、ファイル転送、タスクトレイ(自動開始・停止)、新しい版への更新、http → https | 複数モニター | ログオン画面・ロック画面・管理者確認の画面を映す |
+| Android(アプリ) | 画面・タップ・スワイプ、日本語入力、コピペ、音声、ファイル転送、画面の回転、戻る・ホームなどのキー、画面を消さない設定 | 長時間の使用(電池・止まらないか)、画面ロック中の接続 | 画面ロックの解除、電源を入れた直後の自動開始(Android の制限) |
+| Linux(x11vnc) | 画面・操作 | 日本語のコピペ(v0.6.5 で修正)、音声、ファイル転送 | — |
+| Linux(xrdp・FreeRDP shadow) | — | 画面・操作・ファイル転送(実機では未確認) | xrdp の別デスクトップでのコピペ・音声 |
+| Mac | インストール、画面・操作 | 日本語のコピペ、ファイル転送 | 音声 |
+
+| 見る側 | 確認済み | 未検証(動作は保証しません) |
+|---|---|---|
+| Android のブラウザ | すべて | — |
+| Windows のブラウザ | すべて | — |
+| iPhone の Safari | — | 証明書の導入、ホーム画面に追加しての全画面、音声 |
 
 ## 配布物
 
 「Releases」に次のファイルを置いています(`release` ブランチにプッシュすると、その版が自動で公開されます)。Web アプリは Remo Frost(Host) に埋め込まれています。
 
 - `remo-host-v<版>-windows-x64.zip` … Windows 10 / 11 用(中の exe をダブルクリック)
+- `remo-host-v<版>-windows-x64.exe` … Windows 用の exe そのもの(タスクトレイからの更新で使います)
 - `remo-host-v<版>-macos-universal` … Mac 用(1 行コマンドで入れます)
 - `remo-host_<版>_amd64.deb` / `remo-host_<版>_arm64.deb` … Ubuntu / Debian / Raspberry Pi OS 用
 - `install.sh` / `uninstall.sh` … Linux / Mac 用の 1 行コマンドで使うスクリプト
 - `remo-host-v<版>-linux-x86_64` … Linux x86_64 用
 - `remo-host-v<版>-linux-arm64` … Linux arm64(Raspberry Pi など)用
+
+Android 版のアプリ(`remo-frost-v<版>.apk`)は GitHub には置かず、Frost Apps のサイト(rider.tokyo)で配布します。
 
 Linux 版は glibc 2.28 以降(Debian 10 / Ubuntu 20.04 / Raspberry Pi OS buster 以降)で動きます。
 
@@ -97,6 +115,16 @@ curl -fsSL https://github.com/compact-git/remo-frost/releases/latest/download/un
 ```
 
 分かりやすい別名を付ける場合(任意): `sudo remo-host set-name remo`
+
+## Android を見られる側にする(アプリ)
+
+1. `remo-frost-v<版>.apk` を入れて Remo Frost を開きます(Android 10 以降、root 不要)
+2. 「ログイン用のパスワード」を決めます(6 文字以上。ログイン名は remo)
+3. 「必要な許可」をオンにします(ユーザー補助・通知・録音・電池の最適化から外す)。ユーザー補助がオフだと見るだけになります
+4. 「開始」を押し、画面共有の確認で「開始」を選びます
+5. 別の端末のブラウザで、アプリに出ているアドレスを開きます
+
+右クリックは「戻る」、ホイールはスクロールです。特殊キーのバーに「戻る」「ホーム」「履歴」「通知」が出ます。「見られている間は画面を消さない」設定があります(最初からオン)。
 
 ## 閲覧側(スマホ・PC)での使い方
 
