@@ -361,7 +361,20 @@ function balanceTools() {
 window.addEventListener('resize', balanceTools);
 $('handle').onclick = () => (bar.classList.contains('off') ? showToolbar() : bar.classList.add('off'));
 // 画面の上端にマウスを寄せるとツールバーを出す(noVNC がイベントを止めるため capture で受ける)
-document.addEventListener('mousemove', (e) => { if (e.clientY < 12 && !$('session').classList.contains('hidden')) showToolbar(); }, true);
+// 画面の上の端にマウスを近づけたらメニューを開く(Mac などで上にメニューバーがあると邪魔なので、切れる)
+let hoverOpen = (() => { try { return localStorage.getItem('remo.hoverOpen') !== '0'; } catch { return true; } })();
+function markHover() {
+  document.querySelectorAll('#hoverSeg button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === hoverOpen));
+}
+document.querySelectorAll('#hoverSeg button').forEach((b) => {
+  b.onclick = () => {
+    hoverOpen = b.dataset.v === '1';
+    try { localStorage.setItem('remo.hoverOpen', hoverOpen ? '1' : '0'); } catch { /* 無視 */ }
+    markHover();
+  };
+});
+markHover();
+document.addEventListener('mousemove', (e) => { if (hoverOpen && e.clientY < 12 && !$('session').classList.contains('hidden')) showToolbar(); }, true);
 bar.addEventListener('pointerdown', hideToolbarSoon);
 
 bar.addEventListener('click', (e) => {
